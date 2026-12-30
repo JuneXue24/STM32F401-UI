@@ -95,8 +95,12 @@ public struct StudioPage: Codable, Sendable {
     }
 
     public func render(_ assets:[Asset]) throws -> Raster {
+        try composite(assets, transparent: false)
+    }
+
+    func composite(_ assets: [Asset], transparent: Bool) throws -> Raster {
         try validate(assets:assets)
-        var r = Raster(display.width,display.height,background:Self.colors[background])
+        var r = Raster(display.width,display.height,background:transparent ? .clear : Self.colors[background])
         for l in layers where l.visible {
             guard let a = assets.first(where:{ $0.id == l.source }) else { throw ProjectError.invalid }
             let src = a.raster.width == l.width && a.raster.height == l.height

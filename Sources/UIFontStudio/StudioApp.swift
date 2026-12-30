@@ -104,7 +104,13 @@ struct Studio: View {
         }
     }
     private var sidebar: some View {
-        List(categories,id:\.self,selection:Binding<String?>(get:{category},set:{category=$0 ?? "全部资源"})){c in Label(c,systemImage:c=="全部资源" ? "square.grid.2x2":"folder").tag(c)}.navigationSplitViewColumnWidth(min:165,ideal:195,max:245)
+        let symbols = ["全部资源": "square.grid.2x2", "ASCII 字库": "textformat",
+                       "中文常用字库": "character.book.closed", "门锁安全": "lock",
+                       "系统状态": "battery.75percent", "操作导航": "arrowshape.turn.up.right",
+                       "媒体工具": "play.rectangle", "UI 控件": "switch.2",
+                       "我的组件": "square.stack.3d.up", "整屏模板": "rectangle.on.rectangle",
+                       "开机动画": "film", "Unicode 字库": "textformat.abc"]
+        return List(categories,id:\.self,selection:Binding<String?>(get:{category},set:{category=$0 ?? "全部资源"})){c in Label(c,systemImage:symbols[c] ?? "folder").tag(c)}.navigationSplitViewColumnWidth(min:165,ideal:195,max:245)
     }
     private func addLayer(_ a:Asset) {
         guard project.page.layers.count<64 else { return }
@@ -127,7 +133,7 @@ struct Studio: View {
                 Button { select(a.id) } label: {
                     Image(systemName:project.selected.contains(a.id) ? "checkmark.circle.fill" : "circle")
                         .font(.title3).foregroundStyle(.white).padding(6)
-                }.buttonStyle(.plain).help("切换导出选择")
+                }.buttonStyle(.plain).help("切换导出选择").accessibilityLabel("切换导出选择")
             }
             Text(a.name).lineLimit(1).font(.caption)
             Text("\(a.raster.width) × \(a.raster.height)").font(.caption2).foregroundStyle(.secondary)
@@ -152,14 +158,14 @@ struct Studio: View {
                 Spacer()
                 Text("\(items.count) 项").foregroundStyle(.secondary)
             }
-            TextField("按名称或分类搜索",text:$search)
+            StudioSearch(prompt: "按名称或分类搜索", query: $search)
             HStack {
                 Button("选择搜索结果") { project.selected.formUnion(items.map(\.id)) }
                 Button("清空") { project.selected.removeAll() }.disabled(project.selected.isEmpty)
                 Spacer()
                 Text(project.selected.isEmpty ? "导出全部" : "已选 \(project.selected.count)")
                     .font(.caption).foregroundStyle(.secondary)
-            }.padding(10).studioSurface()
+            }.padding(.horizontal, 4)
             if items.isEmpty {
                 VStack(spacing:12) {
                     Image(systemName:"magnifyingglass").font(.largeTitle)
@@ -224,7 +230,7 @@ struct Studio: View {
 
     @ViewBuilder private var exportActions: some View {
         Button("导出 BIN + H + JSON") { exportPack() }
-            .buttonStyle(.borderedProminent)
+            .studioAction(primary: true)
             .disabled(exporting || (!compact && estimate>partition) || partition==0)
         if exporting { ProgressView("正在导出…") }
         Text(status).font(.caption).textSelection(.enabled)

@@ -2,20 +2,6 @@
 import SwiftUI
 import UIResourceCore
 
-extension View {
-    @ViewBuilder func studioSurface() -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            self.glassEffect(.regular, in: RoundedRectangle(cornerRadius:16))
-        } else {
-            self.background(.regularMaterial,in:RoundedRectangle(cornerRadius:16))
-        }
-        #else
-        self.background(.regularMaterial,in:RoundedRectangle(cornerRadius:16))
-        #endif
-    }
-}
-
 struct DisplaySettings: View {
     @Binding var project: StudioProject
     @Environment(\.dismiss) private var dismiss

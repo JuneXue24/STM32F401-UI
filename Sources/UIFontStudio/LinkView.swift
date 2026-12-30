@@ -31,9 +31,9 @@ struct LinkView:View {
     var body:some View {
         VStack(alignment:.leading,spacing:20) {
             HStack {
-                Button("返回资源库") { open=false }.disabled(busy)
+                Button("返回资源库") { open=false }.studioAction().disabled(busy)
                 Spacer()
-                Button("导出 STM32 接收端") { receiver() }.disabled(busy)
+                Button("导出 STM32 接收端") { receiver() }.studioAction().disabled(busy)
             }
             Text("设备连接").font(.largeTitle.bold())
             Text("USART · 8N1   /   W25Q64 · 8 MiB   /   UDL1").foregroundStyle(.secondary)
@@ -67,8 +67,8 @@ struct LinkView:View {
                 }.padding(10)
             }
             HStack {
-                Button("只读比对") { start(1) }.disabled(!ready || busy)
-                Button("上传 / 续传") { confirm=true }.buttonStyle(.borderedProminent).disabled(!ready || busy)
+                Button("只读比对") { start(1) }.studioAction().disabled(!ready || busy)
+                Button("上传 / 续传") { confirm=true }.studioAction(primary: true).disabled(!ready || busy)
                 if busy { Button("停止") { session?.cancel(); status="正在等待安全停止…" } }
                 Spacer()
                 Text(detail).font(.caption.monospacedDigit())

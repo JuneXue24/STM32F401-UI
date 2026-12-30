@@ -27,7 +27,7 @@ struct MovieStudio: View {
         HStack(spacing:20) {
             VStack(spacing:14) {
                 HStack {
-                    Button("返回资源库") { open = false }.disabled(busy)
+                    Button("返回资源库") { open = false }.studioAction().disabled(busy)
                     Spacer()
                     Text("动画工作室").font(.title2.bold())
                     Spacer()
@@ -89,7 +89,7 @@ struct MovieStudio: View {
                 Slider(value:Binding(get:{ Double(index) },set:{ playing=false; position=Int($0) }),
                        in:0...Double(max(1,count-1)),step:1).disabled(count<2)
                 Text("\(count == 0 ? 0 : index+1) / \(count) · \(total) ms").monospacedDigit()
-            }
+            }.padding(9).studioSurface()
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
                     LazyHStack {
@@ -146,7 +146,7 @@ struct MovieStudio: View {
             Text("可用分区 \(project.partition.formatted()) B · 0x" + project.baseHex)
             HStack {
                 Button("测算容量") { compile(nil) }
-                Button("导出动画包") { save() }.buttonStyle(.borderedProminent)
+                Button("导出动画包") { save() }.studioAction(primary: true)
             }.disabled(count==0 || project.partition==0)
         }
     }

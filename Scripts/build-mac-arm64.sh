@@ -11,13 +11,14 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
+<key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>CFBundleExecutable</key><string>UIFontStudio</string>
 <key>CFBundleIdentifier</key><string>local.xyd.uifontstudio</string>
 <key>CFBundleName</key><string>UI Font Studio</string>
 <key>CFBundleDisplayName</key><string>UI 字库生成器</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.10.0</string>
-<key>CFBundleVersion</key><string>10</string>
+<key>CFBundleShortVersionString</key><string>0.13.0</string>
+<key>CFBundleVersion</key><string>13</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>CFBundleDocumentTypes</key><array><dict>
@@ -38,6 +39,7 @@ PLIST
 mkdir -p "$APP/Contents/Resources/RuntimeFiles"
 cp Sources/UIResourceCore/RuntimeFiles/* "$APP/Contents/Resources/RuntimeFiles/"
 cp Docs/NOTO-LICENSE.txt "$APP/Contents/Resources/NOTO-LICENSE.txt"
+bash Scripts/build-icon.sh "$APP/Contents/Resources/AppIcon.icns"
 /usr/bin/codesign --force --sign - "$APP"
 /usr/bin/codesign --verify --strict "$APP"
 /usr/bin/lipo -verify_arch arm64 "$APP/Contents/MacOS/UIFontStudio"

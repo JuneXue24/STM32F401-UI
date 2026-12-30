@@ -22,6 +22,7 @@ struct PageEditor: View {
     @State private var zoom = 2
     @State private var brush = 1
     @State private var ink = 9
+    @State private var componentsOpen = false
     @State private var search = ""
     @Environment(\.undoManager) private var undoManager
     @State private var snapping = true
@@ -65,7 +66,7 @@ struct PageEditor: View {
                     Button { undoManager?.redo() } label: { Image(systemName:"arrow.uturn.forward") }.help("重做 ⇧⌘Z")
                     Toggle("吸附",isOn:$snapping).toggleStyle(.checkbox).disabled(mode != 0)
                     Spacer()
-                    Button("翻页预览") { previewing = true }
+                    Button("翻页预览") { previewing = true }.studioAction()
                 }.controlSize(.small).disabled(draft != nil)
                 GeometryReader { proxy in
                     ScrollView([.horizontal,.vertical]) {
@@ -86,6 +87,12 @@ struct PageEditor: View {
         .frame(minWidth:960,minHeight:660)
         .sheet(isPresented:$previewing) {
             ScenePreview(project:project,position:project.sheets.firstIndex { $0.id == project.active } ?? 0)
+        }
+        .sheet(isPresented: $componentsOpen) {
+            ComponentLibrary(project: $project) { id in
+                selection = id
+                mode = 0
+            }
         }
         .sheet(isPresented:$settings) { DisplaySettings(project:$project) }
         .onChange(of:project.display) { _ in
@@ -146,14 +153,17 @@ struct PageEditor: View {
 
     private var sources: some View {
         VStack(alignment:.leading,spacing:10) {
-            Button("返回资源库") { editing = false }.keyboardShortcut("[",modifiers:.command)
+            Button("返回资源库") { editing = false }.studioAction().keyboardShortcut("[",modifiers:.command)
             Button { settings = true } label: {
                 Label(panel.label,systemImage:"display")
             }.keyboardShortcut(",",modifiers:[.command,.shift]).help("屏幕与 Flash 设置")
             pageControls
             Divider()
+            Button { componentsOpen = true } label: {
+                Label("组件库", systemImage: "square.grid.2x2")
+            }.studioAction(primary: true).disabled(draft != nil)
             Text("添加素材").font(.headline)
-            TextField("名称或分类",text:$search)
+            StudioSearch(prompt: "名称或分类", query: $search)
             ScrollView {
                 LazyVStack(spacing:3) {
                     ForEach(library) { a in
@@ -327,7 +337,7 @@ struct PageEditor: View {
             Divider()
             Toggle("UIF2 无损压缩",isOn:$compact)
             Button("导出当前页",action:export)
-                .buttonStyle(.borderedProminent).disabled(busy || project.partition == 0 || (!compact && project.partition < project.singleBytes))
+                .studioAction(primary: true).disabled(busy || project.partition == 0 || (!compact && project.partition < project.singleBytes))
             Button("导出全部页面 · 原始 \(project.pageBytes.formatted()) B",action:exportAll)
                 .disabled(busy || project.partition == 0 || (!compact && project.partition < project.pageBytes))
             if !compact && project.partition < project.pageBytes {
@@ -371,7 +381,7 @@ struct PageEditor: View {
             }
             Toggle("显示字段边界",isOn:$guides)
             Button("生成 STM32 工程文件",action:runtime)
-                .buttonStyle(.borderedProminent).disabled(busy || project.partition == 0)
+                .studioAction(primary: true).disabled(busy || project.partition == 0)
             Text("包含所有页面、字形和 C99 运行时。下方静态导出不含动态字段。")
                 .font(.caption).foregroundStyle(.secondary)
         }.controlSize(.small)
