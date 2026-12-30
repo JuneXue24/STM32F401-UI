@@ -15,7 +15,13 @@ struct PageEditor: View {
     let png: () -> Void
     let busy: Bool
     let status: String
-    @State private var selection: UUID?
+    @State private var selectedIDs = Set<UUID>()
+    @State private var box: CGRect?
+    private var selected: Set<UUID> { selectedIDs.intersection(project.page.visibleIDs) }
+    private var selection: UUID? {
+        get { selectedIDs.count == 1 ? selectedIDs.first : nil }
+        nonmutating set { selectedIDs = newValue.map { [$0] } ?? [] }
+    }
     @State private var draft: StudioPage?
     @State private var previous: CGPoint?
     @State private var mode = 0
@@ -51,9 +57,10 @@ struct PageEditor: View {
                 HStack {
                     Picker("",selection:$mode) {
                         Text("移动").tag(0)
+                        Text("框选").tag(3)
                         Text("画笔").tag(1)
                         Text("橡皮").tag(2)
-                    }.labelsHidden().pickerStyle(.segmented).frame(width:190)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:218)
                     Spacer()
                     Toggle("网格",isOn:$grid).toggleStyle(.checkbox).disabled(zoom < 4)
                     Picker("",selection:$zoom) {
@@ -78,7 +85,7 @@ struct PageEditor: View {
                 HStack {
                     Text(panel.label + "  ·  RGB565").monospacedDigit()
                     Spacer()
-                    Text(mode == 0 ? "点选并拖动素材" : "只修改顶层手绘像素")
+                    Text(mode == 3 ? "拖框选中相交的可见图层" : mode == 0 ? "拖动选中图层 · 列表可多选" : "只修改顶层手绘像素")
                 }.font(.caption).foregroundStyle(.secondary)
             }.padding()
             Divider()
@@ -96,12 +103,17 @@ struct PageEditor: View {
         }
         .sheet(isPresented:$settings) { DisplaySettings(project:$project) }
         .onChange(of:project.display) { _ in
-            draft=nil; previous=nil; dragID=nil
+            draft=nil; previous=nil; dragID=nil; box=nil
             zoom = max(panel.width,panel.height) > 240 ? 1 : 2
         }
         .onAppear { selection = project.page.layers.last?.id }
+        .onChange(of:project.page.layers.filter(\.visible).map(\.id)) { _ in
+            selectedIDs = selected
+        }
         .onChange(of:project.active) { _ in
             selection = project.page.layers.last?.id
+            box = nil
+            dragID = nil
             draft = nil
             previous = nil
             mode = 0
@@ -220,15 +232,29 @@ struct PageEditor: View {
                             }
                         }.stroke(.white.opacity(0.24),lineWidth:0.5)
                     }
-                    if mode == 0, let l = page.layers.first(where: { $0.id == selection && $0.visible }) {
-                        Rectangle().stroke(Color.accentColor,lineWidth:1.5)
-                            .frame(width:CGFloat(l.width)*scale,height:CGFloat(l.height)*scale)
-                            .offset(x:CGFloat(l.x)*scale,y:CGFloat(l.y)*scale)
+                    if mode == 0 || mode == 3 {
+                        ForEach(page.layers.filter { $0.visible && selectedIDs.contains($0.id) }) { l in
+                            Rectangle().strokeBorder(Color.accentColor,lineWidth:1.5)
+                                .frame(width:CGFloat(l.width)*scale,height:CGFloat(l.height)*scale)
+                                .offset(x:CGFloat(l.x)*scale,y:CGFloat(l.y)*scale)
+                        }
+                    }
+                    if let box {
+                        Rectangle().fill(Color.accentColor.opacity(0.16))
+                            .overlay(Rectangle().strokeBorder(Color.accentColor,style:StrokeStyle(dash:[5,3])))
+                            .frame(width:box.width,height:box.height)
+                            .offset(x:box.minX,y:box.minY)
                     }
                 }.clipped().contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance:0).onChanged(update).onEnded { value in
                     update(value)
-                    if let draft { project.page = draft }
+                    if let box {
+                        selectedIDs = project.page.layersInBox(x1:box.minX/scale, y1:box.minY/scale, x2:box.maxX/scale, y2:box.maxY/scale)
+                        self.box = nil
+                        mode = 0
+                    } else if let draft {
+                        commit(draft)
+                    }
                     draft = nil
                     previous = nil
                     dragID = nil
@@ -237,6 +263,10 @@ struct PageEditor: View {
     }
 
     private func update(_ value: DragGesture.Value) {
+        if mode == 3 {
+            box = CGRect(origin:value.startLocation,size:value.translation).standardized
+            return
+        }
         var next = draft ?? project.page
         if mode == 0 {
             if dragID == nil {
@@ -246,8 +276,16 @@ struct PageEditor: View {
                           let a=project.assets.first(where:{ $0.id==l.source }) else { return false }
                     return a.raster.pixel((px-l.x)*a.raster.width/l.width,
                                           (py-l.y)*a.raster.height/l.height).a > 0
-                }) { dragID=hit.id;selection=hit.id }
-                else { return }
+                }) {
+                    dragID = hit.id
+                    if !selected.contains(hit.id) { selection = hit.id }
+                } else { selection = nil; return }
+            }
+            if selected.count > 1 {
+                let dx = Int((value.translation.width/scale).rounded())
+                let dy = Int((value.translation.height/scale).rounded())
+                draft = project.page.arranged(selected, .move(dx, dy, snap: snapping))
+                return
             }
             guard let i = next.layers.firstIndex(where: { $0.id==dragID }) else { return }
             let origin = project.page.layers[i]
@@ -296,6 +334,7 @@ struct PageEditor: View {
             palette("画笔",$ink)
             Button("清空手绘") { confirmClear = true }
             Divider()
+            selectionTools
             if let i = index { controls(i) }
             if project.page.layers.isEmpty {
                 Text("在左侧点选素材，再拖动调整位置。").font(.caption).foregroundStyle(.secondary)
@@ -310,6 +349,14 @@ struct PageEditor: View {
                         }
                     } label: { Image(systemName:layer.visible ? "eye" : "eye.slash") }
                     Button {
+                        if selected.contains(layer.id) { selectedIDs.remove(layer.id) }
+                        else { selectedIDs = selected.union([layer.id]) }
+                        mode = 0
+                    } label: {
+                        Image(systemName: selected.contains(layer.id) ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(selected.contains(layer.id) ? Color.accentColor : Color.secondary)
+                    }.disabled(!layer.visible).help("切换多选")
+                    Button {
                         selection = layer.id
                         mode = 0
                     } label: {
@@ -317,7 +364,7 @@ struct PageEditor: View {
                             .frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                     }
                 }.buttonStyle(.plain).padding(5)
-                    .background(selection == layer.id ? Color.accentColor.opacity(0.18) : Color.clear,
+                    .background(selectedIDs.contains(layer.id) ? Color.accentColor.opacity(0.18) : Color.clear,
                                 in:RoundedRectangle(cornerRadius:5))
                 .contextMenu {
                     Button("复制图层") { duplicate(layer) }.disabled(project.page.layers.count>=64)
@@ -385,6 +432,43 @@ struct PageEditor: View {
             Text("包含所有页面、字形和 C99 运行时。下方静态导出不含动态字段。")
                 .font(.caption).foregroundStyle(.secondary)
         }.controlSize(.small)
+    }
+
+    private func commit(_ next: StudioPage) {
+        let old = project.page
+        if mode == 0 && old.layers.elementsEqual(next.layers, by: { $0.x == $1.x && $0.y == $1.y }) { return }
+        project.page = next
+    }
+
+    private func layoutButton(_ title: String, _ layout: GroupLayout) -> some View {
+        let available = project.page.arranged(selected, layout) != nil
+        return Button(title) {
+            if let next = project.page.arranged(selected, layout) { commit(next) }
+        }.disabled(!available).help(available ? title : "请检查选区空间和图层可见范围")
+    }
+
+    private var selectionTools: some View {
+        VStack(alignment:.leading, spacing:8) {
+            HStack {
+                Text("已选 \(selected.count)").monospacedDigit()
+                Spacer()
+                Button("全选") { selectedIDs = project.page.visibleIDs; mode = 0 }
+                    .disabled(project.page.visibleIDs.isEmpty)
+                Button("取消") { selection = nil }.disabled(selectedIDs.isEmpty)
+            }
+            if selected.count > 1 {
+                Menu("对齐到选区") {
+                    ForEach(LayerPlacement.allCases, id:\.rawValue) { edge in
+                        layoutButton(edge.rawValue, .align(edge))
+                    }
+                }
+                HStack {
+                    layoutButton("水平等距", .distribute(horizontal:true))
+                    layoutButton("垂直等距", .distribute(horizontal:false))
+                }
+                Text("等距需要至少三个图层和足够空间。").foregroundStyle(.secondary)
+            }
+        }.controlSize(.small).font(.caption).disabled(draft != nil || box != nil)
     }
 
     private func controls(_ i:Int) -> some View {
