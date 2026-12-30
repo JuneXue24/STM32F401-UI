@@ -1,0 +1,28 @@
+import Foundation
+import UIResourceCore
+let args=CommandLine.arguments
+ do {
+if args.count == 4 && args[1] == "runtime" {
+    let project = try StudioProject(data:Data(contentsOf:URL(fileURLWithPath:args[2])))
+    let report = try project.exportRuntime(to:URL(fileURLWithPath:args[3],isDirectory:true))
+    print("UIF2 runtime: \(report.totalBytes) bytes")
+} else if (args.count == 3 || args.count == 4) && args[1] == "movie" {
+    var p = StudioProject()
+    if args.count == 4 {
+        p = try StudioProject(data:Data(contentsOf:URL(fileURLWithPath:args[2])))
+    } else { p.movie = try AnimationCompiler.boot() }
+    guard p.partition > 0, let base = UInt32(p.baseHex,radix:16) else { throw ProjectError.invalid }
+    let report = try AnimationCompiler.export(p.movie,to:URL(fileURLWithPath:args[args.count-1],isDirectory:true),
+                                              capacity:p.partition,base:base)
+    print("UIF2 movie: \(report.totalBytes) bytes")
+} else if args.count == 3 && args[1] == "compact" {
+    let m = try Pack.export(Catalog.all(),to:URL(fileURLWithPath:args[2],isDirectory:true),compact:true)
+    print("UIF2: \(m.originalBytes ?? 0) -> \(m.totalBytes) bytes")
+} else if args.count == 4 && ["page","pages"].contains(args[1]) {
+    let project = try StudioProject(data:Data(contentsOf:URL(fileURLWithPath:args[2])))
+    let folder = URL(fileURLWithPath:args[3],isDirectory:true)
+    let m = try (args[1] == "pages" ? project.exportPages(to:folder) : project.exportPage(to:folder))
+    print("RGB565 page: \(m.totalBytes) bytes")
+} else if args.count==3 && args[1]=="verify" {try Pack.verify(Data(contentsOf:URL(fileURLWithPath:args[2])));print("UIF valid")}
+else if args.count==3 && args[1]=="export" {let m=try Pack.export(Catalog.all(),to:URL(fileURLWithPath:args[2],isDirectory:true));print("\(m.entries.count) resources, \(m.totalBytes) bytes / \(m.capacity)")}
+else{print("Usage: uiresource runtime <project> <new-directory> | movie [project] <directory> | export/compact <directory> | verify <bin> | page/pages <project> <directory>");exit(2)}}catch{print(error.localizedDescription);exit(1)}

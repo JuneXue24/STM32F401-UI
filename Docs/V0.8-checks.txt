@@ -1,0 +1,26 @@
+C99 reader: all checks passed
+UIF1 single page: CRC, 240 rows, RGB565 and bounds passed
+Two pages, 480 rows, sparse ID lookup and A8 blending passed
+C99 reader: all checks passed
+1372 -> 396 {4: 1}
+1372 -> 720 {5: 1}
+1372 -> 1372 {0: 1}
+2676 -> 752 {2: 1}
+2676 -> 1884 {3: 1}
+2676 -> 2676 {0: 1}
+2676 -> 120 {1: 1}
+230496 -> 8948 {1: 2}
+115264 -> 6296 {1: 1}
+4326052 -> 232016 {0: 521, 1: 56, 'shared': 1}
+Independent pixel comparison, deterministic output and invalid data checks passed
+delta False frames 12 ms 2680 LCD bytes 1382400 pack bytes 29236
+delta True frames 12 ms 2680 LCD bytes 226270 pack bytes 16500
+loops=1 LCD bytes=226270 busy retries=156, all pixels and durations match
+loops=2 LCD bytes=452540 busy retries=312, all pixels and durations match
+PASS scenes, partial updates, backpressure, UTF-8, two A8 sizes, PIN erase; host context 3120 B
+Mock RTOS queue: 12 events, full-queue handling and 2234 LCD rows passed
+PASS partition bounds, malformed BIN, read-only mismatch, disarmed device
+PASS corrupted reply, lost erase/page ACKs; exactly 2 erases / 32 pages
+PASS 51504 B, interrupted after 8192 B; reset, resume, reupload without additional writes
+PASS loss of receiver state after first page, timeout and sector repair
+PASS injected flash mismatch detected and repaired, zero out-of-range accesses
