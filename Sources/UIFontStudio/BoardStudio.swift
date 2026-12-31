@@ -15,6 +15,9 @@ struct BoardStudio: View {
     @State private var draft: StudioProject
     @State private var session = ControlSession()
     @State private var tab = 0
+    @State private var history = BoardWiringHistory()
+    @State private var wiringPage: UInt32?
+    @State private var wiringSelection: BoardSource?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var values = PreviewValues()
     @State private var activity = UUID()
@@ -38,6 +41,7 @@ struct BoardStudio: View {
         guard !draft.page.layers[index].isLocked,
               var control = draft.page.layers[index].control else { return }
         update(&control)
+        history = BoardWiringHistory()
         draft.page.layers[index].control = control
         session = ControlSession()
         changed = true
@@ -181,7 +185,8 @@ struct BoardStudio: View {
                     Text("按键模拟").tag(0)
                     Text("全局流程").tag(1)
                     Text("业务事件").tag(2)
-                }.labelsHidden().pickerStyle(.segmented).frame(width:280)
+                    Text("连线").tag(3)
+                }.labelsHidden().pickerStyle(.segmented).frame(width:340)
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("应用") {
@@ -190,8 +195,17 @@ struct BoardStudio: View {
                     dismiss()
                 }.buttonStyle(.borderedProminent).disabled(!changed)
             }
-            if tab == 2 {
-                BoardEventsView(draft:$draft,session:$session,changed:$changed) { tab = 0 }
+            if tab == 3 {
+                BoardWiringView(draft:$draft,changed:$changed,page:$wiringPage,
+                                selection:$wiringSelection,history:$history) { id in
+                    visit(id)
+                    tab = 0
+                }
+            } else if tab == 2 {
+                BoardEventsView(draft:$draft,session:$session,changed:Binding(get:{ changed },set:{ value in
+                    history = BoardWiringHistory()
+                    changed = value
+                })) { tab = 0 }
             } else if tab == 1 {
                 BoardFlowView(pages:draft.boardFlow) { id in
                     visit(id)
