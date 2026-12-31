@@ -12,6 +12,7 @@ struct ThemeStudio: View {
     @State private var original = false
 
     @State private var customTab = false
+    @State private var importID = UUID()
     @State private var failure = ""
 
     init(project: Binding<StudioProject>) {
@@ -30,6 +31,7 @@ struct ThemeStudio: View {
             let file = try FileHandle(forReadingFrom:url)
             defer { try? file.close() }
             let decoded = try ThemeOptions(themeData:file.read(upToCount:16385) ?? Data())
+            importID = UUID()
             options = decoded
             customTab = decoded.custom != nil
             original = false
@@ -78,7 +80,7 @@ struct ThemeStudio: View {
                 Text("RGB565").tag(true)
             }.labelsHidden().pickerStyle(.segmented)
             if customTab {
-                RGBThemeEditor(options:$options)
+                RGBThemeEditor(options:$options).id(importID)
             } else {
                 VStack(spacing:1) {
                 ForEach(StudioTheme.allCases,id:\.self) { preset($0) }
@@ -101,8 +103,10 @@ struct ThemeStudio: View {
     private func tile(_ sheet: StudioProject.Sheet, assets: [Asset], size: CGFloat) -> some View {
         let panel = sheet.content.display
         let scale = size / CGFloat(max(panel.width,panel.height))
+        let result = try? sheet.content.preview(assets,values:PreviewValues(),checkContrast:true)
+        let warnings = result?.warnings ?? []
         return VStack(spacing:6) {
-            if let render = try? sheet.content.preview(assets,values:PreviewValues()) {
+            if let render = result {
                 Thumb(raster:render.image)
                     .frame(width:CGFloat(panel.width)*scale,height:CGFloat(panel.height)*scale)
                     .clipShape(RoundedRectangle(cornerRadius:9))
@@ -110,7 +114,13 @@ struct ThemeStudio: View {
             } else {
                 Text("预览失败").foregroundStyle(.orange).frame(width:size,height:size)
             }
-            Text(sheet.title).font(.callout).lineLimit(1).help(sheet.title)
+            HStack(spacing:4) {
+                if !warnings.isEmpty {
+                    Image(systemName:"exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        .accessibilityLabel(warnings.joined(separator:"，"))
+                }
+                Text(sheet.title).font(.callout).lineLimit(1)
+            }.help(([sheet.title] + warnings).joined(separator:"\n"))
         }.frame(width:size)
     }
 
@@ -139,7 +149,7 @@ struct ThemeStudio: View {
                     HStack {
                         Text(original ? "原始外观" : (options.custom == nil ? options.theme.rawValue : "自定义")).bold()
                         Text(project.display.label).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                        if !original && (options.palette.textContrast < 4.5 || options.palette.accentContrast < 3) {
+                        if !original && options.palette.needsCorrection {
                             Label("对比度偏低",systemImage:"exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
                         }
                         Spacer()
@@ -154,7 +164,7 @@ struct ThemeStudio: View {
                     }
                 }
             }
-            Text("自定义颜色使用 v14 工程格式。对比度仅估算主题色，导出后请同步更新 BIN 和 C 文件。")
+            Text("将指针停在带警告的页名上查看动态字段问题。导出后请同步更新 BIN 和 C 文件。")
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(20).frame(width:852,height:648)
             .alert("主题文件",isPresented:Binding(get:{ !failure.isEmpty },set:{ if !$0 { failure = "" } })) {

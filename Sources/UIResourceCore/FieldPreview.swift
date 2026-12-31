@@ -11,7 +11,7 @@ public struct PreviewValues {
 }
 
 public extension StudioPage {
-    func preview(_ assets: [Asset], values: PreviewValues?, session: ControlSession? = nil) throws -> (image: Raster, warnings: [String]) {
+    func preview(_ assets: [Asset], values: PreviewValues?, session: ControlSession? = nil, checkContrast: Bool = false) throws -> (image: Raster, warnings: [String]) {
         var image = try composite(assets,transparent:false,session:session)
         guard let v = values else { return (image, []) }
         guard (0...23).contains(v.hour), (0...59).contains(v.minute),
@@ -46,6 +46,26 @@ public extension StudioPage {
                 pen += glyph.advance == 0 ? mask.width : Int(glyph.advance)
             }
             if run.count == scalars.prefix(17).count {
+                if checkContrast {
+                    let ink = RGBA(rgb565:palette[field.color].rgb565)
+                    var minimum = 21.0
+                    var seen = Set<UInt16>()
+                    for (offset, mask) in run {
+                        for y in 0..<mask.height {
+                            for x in 0..<mask.width where mask.pixel(x,y).a >= 128 {
+                                let px = field.x + offset + x, py = field.y + y
+                                guard (0..<image.width).contains(px), (0..<image.height).contains(py) else { continue }
+                                let word = image.pixel(px,py).rgb565
+                                if seen.insert(word).inserted {
+                                    minimum = min(minimum,ink.contrast(with:RGBA(rgb565:word)))
+                                }
+                            }
+                        }
+                    }
+                    if minimum < RGBTheme.minimumTextContrast {
+                        warnings.append(title + String(format:"局部对比度最低 %.2f∶1，请调整底图或字段位置",minimum))
+                    }
+                }
                 for (offset, mask) in run {
                     image.blit(mask, field.x + offset, field.y, palette[field.color])
                 }

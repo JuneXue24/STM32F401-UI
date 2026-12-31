@@ -70,3 +70,42 @@ public extension ThemeOptions {
         self = file.options
     }
 }
+
+public extension RGBTheme {
+    static let minimumTextContrast = 4.5
+    static let minimumAccentContrast = 3.0
+
+    var needsCorrection: Bool {
+        textContrast < Self.minimumTextContrast || accentContrast < Self.minimumAccentContrast
+    }
+
+    func corrected() -> RGBTheme {
+        let base = RGBA(rgb565:background)
+        func adjust(_ word: UInt16, minimum: Double) -> UInt16 {
+            let source = RGBA(rgb565:word)
+            guard base.contrast(with:source) < minimum else { return word }
+            // Each ramp is monotone in luminance even after quantization. Search
+            // for the first passing step on each and prefer the smaller blend.
+            var best = (step:256, word:word)
+            for end in [RGBA.black, RGBA.white] where base.contrast(with:end) >= minimum {
+                func sample(_ step: Int) -> UInt16 {
+                    func mix(_ a: UInt8, _ b: UInt8) -> UInt8 {
+                        UInt8((Int(a)*(255-step) + Int(b)*step + 127)/255)
+                    }
+                    return RGBA(mix(source.r,end.r),mix(source.g,end.g),mix(source.b,end.b)).rgb565
+                }
+                var low = 1, high = 255
+                while low < high {
+                    let mid = (low + high)/2
+                    if base.contrast(with:RGBA(rgb565:sample(mid))) >= minimum { high = mid }
+                    else { low = mid + 1 }
+                }
+                if low < best.step { best = (low,sample(low)) }
+            }
+            return best.word
+        }
+        return RGBTheme(background:background,
+                        foreground:adjust(foreground,minimum:Self.minimumTextContrast),
+                        accent:adjust(accent,minimum:Self.minimumAccentContrast))
+    }
+}

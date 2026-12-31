@@ -7,6 +7,7 @@ struct RGBThemeEditor: View {
     @Binding var options: ThemeOptions
     @State private var role = 2
     @State private var hex = ""
+    @State private var previous: ThemeOptions?
 
     private var word: UInt16 {
         let p = options.palette
@@ -20,6 +21,7 @@ struct RGBThemeEditor: View {
         case 1: palette.foreground = value
         default: palette.accent = value
         }
+        previous = nil
         options.custom = palette
         hex = ""
     }
@@ -81,13 +83,27 @@ struct RGBThemeEditor: View {
             Text("文字 / 背景")
             Spacer()
             Text(String(format:"%.2f : 1",palette.textContrast)).monospacedDigit()
-                .foregroundStyle(palette.textContrast < 4.5 ? Color.orange : .secondary)
+                .foregroundStyle(palette.textContrast < RGBTheme.minimumTextContrast ? Color.orange : .secondary)
         }
         HStack {
             Text("强调 / 背景")
             Spacer()
             Text(String(format:"%.2f : 1",palette.accentContrast)).monospacedDigit()
-                .foregroundStyle(palette.accentContrast < 3 ? Color.orange : .secondary)
+                .foregroundStyle(palette.accentContrast < RGBTheme.minimumAccentContrast ? Color.orange : .secondary)
+        }
+        if let saved = previous {
+            Button("撤回配色调整",systemImage:"arrow.uturn.backward") {
+                options.custom = saved.custom
+                previous = nil
+                hex = ""
+            }
+        } else {
+            Button("改善对比度",systemImage:"wand.and.stars") {
+                previous = options
+                options.custom = palette.corrected()
+                hex = ""
+            }.disabled(!palette.needsCorrection)
+                .help("保留背景，只调整未达标的文字和强调色。目标分别为 4.5∶1 和 3∶1。")
         }
     }
 }
