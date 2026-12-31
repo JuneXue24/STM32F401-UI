@@ -608,9 +608,23 @@ struct PageEditor: View {
             let actions = project.actionBindings
             let current = actions.filter { $0.page == project.active }
             Text("交互映射 · 本页 \(current.count) / 全部 \(actions.count)").font(.headline)
+            let boardKeys = project.smartLockKeys
+            if panel == .smartLock {
+                Text("SmartLock · CY8CMBR3116").font(.callout.bold())
+                let unassigned = boardKeys.filter { $0.key == nil }.count
+                if unassigned > 0 {
+                    Text("工程有 \(unassigned) 个控件未分配实体按键").foregroundStyle(.orange)
+                }
+            }
             ForEach(current,id:\.action) { binding in
                 VStack(alignment:.leading,spacing:2) {
-                    Text(binding.label + (binding.target == nil ? " · 未连接" : "")).lineLimit(1)
+                    HStack {
+                        Text(binding.label + (binding.target == nil ? " · 未连接" : "")).lineLimit(1)
+                        Spacer()
+                        if let item = boardKeys.first(where:{ $0.binding.action == binding.action }) {
+                            Text(item.description).foregroundStyle(item.key == nil ? Color.orange : Color.pink)
+                        }
+                    }
                     Text(binding.symbol).font(.caption.monospaced()).textSelection(.enabled).foregroundStyle(.secondary)
                 }
             }

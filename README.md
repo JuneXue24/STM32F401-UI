@@ -1,6 +1,20 @@
-# STM32F401-UI · UI Font Studio v0.23.0 开发版
+# STM32F401-UI · UI Font Studio v0.24.0 开发版
 
 <img src="Assets/AppIcon.png" width="128" alt="蓝青色玻璃底的像素字母 A">
+
+## v0.24.0 SmartLock 板级适配
+
+240×240 项目在「导出」面板显示当前页 CY8CMBR3116 按键分配。生成 STM32 工程文件时附带 SmartLock 目录，含按键表、W25Q64 只读校验、ST7789 行刷新和可选的 FreeRTOS 任务。其他尺寸保持通用导出。
+
+PageFlow 首页按 1 进入密码页，按 2 查看电量。密码页用 * 删除、# 确认。需接入业务层 edit 和 verify 回调，未接入时不会通过验证。适配层不控制电机。接入前请核对 Flash 分区、总线互斥和原 DMA 驱动的阻塞等待，详见 [SmartLock.md](Ports/SmartLock/SmartLock.md)。
+
+按下节命令导出 PageFlow 后可运行以下检查。
+
+```bash
+bash Scripts/check-smartlock.sh /tmp/PageFlowKit
+# 使用本机门锁工程的 SPL 头文件编译并做可重定位链接，不包含 Keil FreeRTOS 任务
+bash Scripts/check-smartlock-arm.sh /tmp/PageFlowKit /path/to/STM32F401_SmartDoorLock
+```
 
 ## v0.23.0 STM32 按键映射与交互代码生成
 
