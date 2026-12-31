@@ -55,3 +55,32 @@ public extension StudioPage {
         return result
     }
 }
+
+public extension StudioPage {
+    /// A nil reference means the display. Never silently clip a peer alignment.
+    func aligningField(_ index: Int, to edge: LayerPlacement, reference: Int? = nil) -> StudioPage? {
+        let boxes = fields
+        guard boxes.indices.contains(index), boxes[index].enabled else { return nil }
+        let target: LiveField
+        if let reference {
+            guard reference != index, boxes.indices.contains(reference), boxes[reference].enabled else { return nil }
+            target = boxes[reference]
+        } else {
+            target = LiveField(x:0,y:0,width:display.width,height:display.height)
+        }
+        let original = boxes[index]
+        var box = original
+        switch edge {
+        case .left: box.x = target.x
+        case .centerX: box.x = target.x + (target.width-box.width)/2
+        case .right: box.x = target.x + target.width-box.width
+        case .top: box.y = target.y
+        case .centerY: box.y = target.y + (target.height-box.height)/2
+        case .bottom: box.y = target.y + target.height-box.height
+        }
+        guard box.fits(display), box.x != original.x || box.y != original.y else { return nil }
+        var next = self
+        next.fields[index] = box
+        return next
+    }
+}

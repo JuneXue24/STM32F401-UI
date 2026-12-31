@@ -91,7 +91,7 @@ struct PageEditor: View {
                 }.controlSize(.small).disabled(draft != nil)
                 CanvasWorkspace(panel: panel, camera: $camera, guides: $referenceLines,
                                 metrics: dragMetrics, snapping: snapping,
-                                busy: showingTheme || managing || textRequest != nil || draft != nil || box != nil || previewing || settings || componentsOpen,
+                                busy: fieldDrag != nil || showingTheme || managing || textRequest != nil || draft != nil || box != nil || previewing || settings || componentsOpen,
                                 content: artboard(rendered?.image))
                 HStack {
                     Text(panel.label + "  ·  RGB565").monospacedDigit()
@@ -370,13 +370,7 @@ struct PageEditor: View {
                 .focused($canvasFocused)
                 .onMoveCommand(perform: nudge)
                 .gesture(DragGesture(minimumDistance:0).onChanged(update).onEnded { value in
-                    if positioning {
-                        updateField(value)
-                        if let draft, fieldDrag != nil { project.page = draft }
-                        draft = nil
-                        fieldDrag = nil
-                        return
-                    }
+                    guard !positioning else { return }
                     if mode == 7 {
                         guard page.layers.count < 64 else { return }
                         let a = value.startLocation, b = value.location
@@ -404,26 +398,48 @@ struct PageEditor: View {
                     draft = nil
                     previous = nil
                     dragID = nil
-                })
+                }, including:positioning ? .none : .all)
+                .overlay {
+                    if positioning {
+                        FieldCanvasInput(begin:beginField,move:moveField,cancel:cancelField,nudge:nudgeField)
+                            .id(project.active)
+                    }
+                }
         } else { Text("无法合成页面，请检查图层") }
     }
 
-    private func updateField(_ value: DragGesture.Value) {
-        if !canvasFocused { canvasFocused = true }
-        if fieldDrag == nil {
-            guard let hit = project.page.fieldHit(x:value.startLocation.x,y:value.startLocation.y,
-                                                  zoom:scale,selected:selectedField) else { return }
-            fieldDrag = hit
-            selectedField = hit.index
-        }
+    private func beginField(_ point: CGPoint) -> Bool {
+        guard let hit = project.page.fieldHit(x:point.x,y:point.y,zoom:scale,selected:selectedField) else { return false }
+        fieldDrag = hit
+        selectedField = hit.index
+        return true
+    }
+
+    private func cancelField() {
+        draft = nil
+        fieldDrag = nil
+    }
+
+    private func moveField(_ translation: CGSize, ending: Bool) {
         guard let fieldDrag else { return }
-        let dx = Int((value.translation.width/scale).rounded())
-        let dy = Int((value.translation.height/scale).rounded())
-        draft = project.page.placingField(fieldDrag,dx:dx,dy:dy,snap:snapping,guides:referenceLines)
+        let dx = Int((translation.width/scale).rounded())
+        let dy = Int((translation.height/scale).rounded())
+        let next = project.page.placingField(fieldDrag,dx:dx,dy:dy,snap:snapping,guides:referenceLines)
+        if ending {
+            if let next { project.page = next }
+            cancelField()
+        } else {
+            draft = next
+        }
+    }
+
+    private func nudgeField(_ dx: Int, _ dy: Int) {
+        guard fieldDrag == nil else { return }
+        if let next = project.page.placingField(FieldDrag(index:selectedField),dx:dx,dy:dy) { project.page = next }
     }
 
     private func update(_ value: DragGesture.Value) {
-        if positioning { updateField(value); return }
+        guard !positioning else { return }
         if mode == 7 { return }
         if !canvasFocused { canvasFocused = true }
         if mode == 3 {
@@ -670,7 +686,11 @@ struct PageEditor: View {
                     if active { mode = 0; canvasFocused = true }
                 }
             if positioning {
-                Text("拖动字段框移动，拖右下角调整大小。方向键移动 1 px，按住 ⇧ 移动 10 px。")
+                if field.enabled {
+                    FieldAlignmentTools(page:$project.page,slot:slot)
+                        .id(slot).disabled(fieldDrag != nil)
+                }
+                Text("拖右下角缩放，Esc 取消拖动。方向键移动 1 px，按住 ⇧ 移动 10 px。")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             } else {
                 Toggle("显示字段边界",isOn:$guides)
@@ -920,7 +940,7 @@ struct PageEditor: View {
         let dx = direction == .left ? -step : direction == .right ? step : 0
         let dy = direction == .up ? -step : direction == .down ? step : 0
         if positioning {
-            if let next = project.page.placingField(FieldDrag(index:selectedField),dx:dx,dy:dy) { project.page = next }
+            nudgeField(dx,dy)
             return
         }
         if let next = project.page.arranged(selected, .move(dx, dy, snap:false)) { commit(next) }
