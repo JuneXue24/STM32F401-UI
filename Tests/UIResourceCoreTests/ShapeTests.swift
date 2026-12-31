@@ -114,3 +114,60 @@ final class ShapeTests: XCTestCase {
         XCTAssertThrowsError(try page.render([]))
     }
 }
+
+final class ShapePaintTests: XCTestCase {
+    func testBatchPreservesGeometryAndSkipsUnavailableLayers() throws {
+        var p = StudioProject()
+        var polygon = ShapeStyle(.polygon,fill:4)
+        polygon.sides = 9
+        for kind in [polygon,ShapeStyle(.rounded,radius:13),ShapeStyle(.circle),ShapeStyle(.ellipse)] {
+            _ = try XCTUnwrap(p.page.addShape(kind,from:(10,12),to:(70,80)))
+        }
+        p.page.layers[2].locked = true
+        p.page.layers[3].visible = false
+        p.page.layers.append(PageLayer(try XCTUnwrap(p.assets.first)))
+        var paint = ShapeStyle(.rectangle,outline:0,fill:5)
+        paint.gradientEnd = 9
+        paint.vertical = false
+        let ids = Set(p.page.layers.map(\.id))
+        XCTAssertEqual(p.page.applyPaint(paint,to:ids),2)
+        XCTAssertEqual(p.page.applyPaint(paint,to:ids),0)
+        let saved = try StudioProject(data:p.encoded())
+        let layers = saved.page.layers
+        XCTAssertEqual(layers[0].shape?.sides,9)
+        XCTAssertEqual(layers[1].shape?.radius,13)
+        XCTAssertEqual(layers[0].shape?.gradientEnd,9)
+        XCTAssertEqual(layers[1].shape?.vertical,false)
+        XCTAssertEqual(layers[2].shape?.fill,0)
+        XCTAssertEqual(layers[3].shape?.fill,0)
+        XCTAssertNil(layers[4].shape)
+    }
+
+    func testArrowPaintAndReverse() throws {
+        var page = StudioPage()
+        let id = try XCTUnwrap(page.addShape(ShapeStyle(.arrow),from:(80,70),to:(25,30)))
+        let paint = ShapeStyle(.circle,outline:0,fill:7,thickness:4)
+        XCTAssertEqual(page.applyPaint(paint,to:[id]),1)
+        var arrow = try XCTUnwrap(page.layers.first?.shape)
+        XCTAssertEqual(arrow.outline,7)
+        XCTAssertTrue(arrow.reverseX && arrow.reverseY)
+        arrow.reverseDirection()
+        XCTAssertFalse(arrow.reverseX || arrow.reverseY)
+        var target = ShapeStyle(.rounded,fill:3)
+        target.gradientEnd = 4
+        target = target.painted(from:arrow)
+        XCTAssertEqual(target.fill,3)
+        target.reverseDirection()
+        XCTAssertEqual(target.fill,4)
+        XCTAssertEqual(target.gradientEnd,3)
+    }
+
+    func testAllPaintPairsRemainValid() {
+        for kind in ShapeKind.allCases {
+            for source in ShapeKind.allCases {
+                let paint = ShapeStyle(source,outline:source.closed ? 0 : 1,fill:4)
+                XCTAssertTrue(ShapeStyle(kind).painted(from:paint).valid)
+            }
+        }
+    }
+}

@@ -180,3 +180,53 @@ public extension StudioPage {
         return Self.colors.indices.dropFirst().min { distance($0) < distance($1) } ?? 1
     }
 }
+
+public extension ShapeStyle {
+    /// Transfer paint only. Direction and line padding belong to the target.
+    func painted(from source: ShapeStyle) -> ShapeStyle {
+        guard source.valid else { return self }
+        var result = self
+        result.thickness = source.thickness
+        result.outline = source.outline
+        if kind.closed && source.kind.closed {
+            result.fill = source.fill
+            result.gradientEnd = source.gradientEnd
+            result.vertical = source.vertical
+        } else if result.outline == 0 {
+            result.outline = source.fill
+        }
+        return result
+    }
+
+    mutating func reverseDirection() {
+        if kind == .arrow {
+            reverseX.toggle()
+            reverseY.toggle()
+        } else if kind.closed && fill != 0 && gradientEnd != 0 {
+            let start = fill
+            fill = gradientEnd
+            gradientEnd = start
+        }
+    }
+}
+
+public extension StudioPage {
+    /// The editor passes the expanded selection so a group is handled in one edit.
+    @discardableResult
+    mutating func applyPaint(_ source: ShapeStyle, to ids: Set<UUID>) -> Int {
+        guard source.valid else { return 0 }
+        let panel = display
+        var changed = 0
+        for i in layers.indices {
+            let layer = layers[i]
+            guard ids.contains(layer.id), layer.editable, let old = layer.shape else { continue }
+            let next = old.painted(from:source)
+            guard old.outline != next.outline || old.thickness != next.thickness ||
+                old.fill != next.fill || old.gradientEnd != next.gradientEnd ||
+                old.vertical != next.vertical else { continue }
+            layers[i].restyle(next,on:panel)
+            changed += 1
+        }
+        return changed
+    }
+}
