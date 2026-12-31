@@ -4,7 +4,7 @@ import SwiftUI
 private struct StudioSurface: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
-    private let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+    private let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
     func body(content: Content) -> some View {
         if reduceTransparency || contrast == .increased {
@@ -63,13 +63,15 @@ struct StudioSearch: View {
     @Binding var query: String
     var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            Image(systemName: "magnifyingglass").foregroundStyle(Color(nsColor:.secondaryLabelColor)).accessibilityHidden(true)
             TextField(prompt, text: $query).textFieldStyle(.plain)
             if !query.isEmpty {
                 Button { query = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }.buttonStyle(.plain).accessibilityLabel("清空搜索")
             }
-        }.padding(.horizontal, 12).padding(.vertical, 8).studioSurface()
+        }.padding(.horizontal, 9).padding(.vertical, 7)
+            .background(Color.primary.opacity(0.065),in:RoundedRectangle(cornerRadius:8))
+            .overlay(RoundedRectangle(cornerRadius:8).stroke(Color.primary.opacity(0.09)).allowsHitTesting(false))
     }
 }

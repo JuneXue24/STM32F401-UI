@@ -38,18 +38,19 @@ struct Studio: View {
     @State private var editing = false
     @State private var compact = false
     @State private var exporting = false
-    @State private var category = "全部资源"
+    @State private var category = ResourceLibrary.home
+    @State private var inspecting = false
+    @State private var section = 0
+    @AppStorage("studio.library.list") private var listView = false
     @State private var search = ""
     @State private var focus: UInt32 = 0x30000
-    @State private var status = "未勾选时导出全部资源"
+    @State private var status = "就绪"
     @State private var newSize = 32
     @State private var playing = false
     @State private var animationIndex = 0
     private var assets: [Asset] { project.assets }
     private var chosen: [Asset] { project.chosen }
     private var partition: Int { project.partition }
-    private var categories:[String]{["全部资源"]+Array(Set(assets.map(\.category))).sorted()}
-    private var filtered:[Asset]{assets.filter{(category=="全部资源" || $0.category==category) && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.category.contains(search))}}
     private var current:Asset?{assets.first{$0.id==focus}}
     private var chosenFormat:PixelFormat?{PixelFormat.allCases.first{$0.label==project.format}}
     private var estimate:Int{32+chosen.count*32+chosen.reduce(0){sum,a in let f=chosenFormat ?? .automatic(a);let stride=f == .mono1 ? (a.raster.width+7)/8:a.raster.width*(f == .rgb565 ? 2:1);let n=stride*a.raster.height;return sum+n+(4-n%4)%4}}
@@ -68,7 +69,24 @@ struct Studio: View {
     }
 
     private var browser: some View {
-        NavigationSplitView { sidebar } content: { gallery } detail: { inspector }
+        let library = ResourceLibrary(assets,category:category,query:search,selected:project.selected)
+        return NavigationSplitView {
+            LibrarySidebar(library:library,category:$category,search:$search,count:project.selected.count,
+                           openEditor:{ playing = false; editing = true },
+                           openMovie:{ playing = false; animating = true },
+                           openDevice:{ playing = false; linking = true })
+        } detail: {
+            HStack(spacing:0) {
+                gallery(library)
+                if inspecting { Divider(); inspector }
+            }
+        }
+        .tint(.pink)
+        .onChange(of:category) { _ in playing = false }
+        .onChange(of:project.assets.count) { _ in
+            if ![ResourceLibrary.home,ResourceLibrary.all,ResourceLibrary.queue].contains(category),
+               !assets.contains(where: { $0.category == category }) { category = ResourceLibrary.home }
+        }
         .toolbar {
             ToolbarItemGroup {
                 Button { playing=false; editing=true } label: { Label("页面",systemImage:"square.on.square") }
@@ -81,6 +99,8 @@ struct Studio: View {
                     .keyboardShortcut(",",modifiers:[.command,.shift]).help("屏幕与 Flash 设置")
             }
             ToolbarItemGroup(placement:.primaryAction) {
+                Button { inspecting.toggle() } label: { Label("检查器",systemImage:"sidebar.right") }
+                    .keyboardShortcut("i",modifiers:[.command,.option]).help("显示或隐藏检查器")
                 Button { importImages() } label: { Label("导入",systemImage:"square.and.arrow.down") }
                     .keyboardShortcut("i",modifiers:.command).help("导入图片或 SVG")
                 Button { exportPack() } label: { Label("导出",systemImage:"square.and.arrow.up") }
@@ -103,15 +123,6 @@ struct Studio: View {
             }
         }
     }
-    private var sidebar: some View {
-        let symbols = ["全部资源": "square.grid.2x2", "ASCII 字库": "textformat",
-                       "中文常用字库": "character.book.closed", "门锁安全": "lock",
-                       "系统状态": "battery.75percent", "操作导航": "arrowshape.turn.up.right",
-                       "媒体工具": "play.rectangle", "UI 控件": "switch.2",
-                       "我的组件": "square.stack.3d.up", "整屏模板": "rectangle.on.rectangle",
-                       "开机动画": "film", "Unicode 字库": "textformat.abc"]
-        return List(categories,id:\.self,selection:Binding<String?>(get:{category},set:{category=$0 ?? "全部资源"})){c in Label(c,systemImage:symbols[c] ?? "folder").tag(c)}.navigationSplitViewColumnWidth(min:165,ideal:195,max:245)
-    }
     private func addLayer(_ a:Asset) {
         guard project.page.layers.count<64 else { return }
         let layer=PageLayer(a,display:project.display)
@@ -125,64 +136,207 @@ struct Studio: View {
         else { project.selected.insert(id) }
     }
 
-    private func tile(_ a:Asset) -> some View {
-        VStack(spacing:5) {
-            ZStack(alignment:.topTrailing) {
-                Thumb(raster:a.raster).frame(height:94).frame(maxWidth:.infinity)
-                    .background(.black).clipShape(RoundedRectangle(cornerRadius:10))
-                Button { select(a.id) } label: {
-                    Image(systemName:project.selected.contains(a.id) ? "checkmark.circle.fill" : "circle")
-                        .font(.title3).foregroundStyle(.white).padding(6)
-                }.buttonStyle(.plain).help("切换导出选择").accessibilityLabel("切换导出选择")
-            }
-            Text(a.name).lineLimit(1).font(.caption)
-            Text("\(a.raster.width) × \(a.raster.height)").font(.caption2).foregroundStyle(.secondary)
-        }
-        .padding(5)
-        .background(focus==a.id ? Color.accentColor.opacity(0.14) : Color.clear,
-                    in:RoundedRectangle(cornerRadius:13))
-        .contentShape(Rectangle())
-        .onTapGesture { focus=a.id;playing=false;animationIndex=0 }
-        .contextMenu {
-            Button("添加到当前页面") { addLayer(a) }.disabled(project.page.layers.count>=64)
-            Button(project.selected.contains(a.id) ? "取消导出选择" : "选择导出") { select(a.id) }
-            Button("导出 PNG") { exportPNG(a) }
-        }
+    private func choose(_ asset: Asset) {
+        focus = asset.id
+        playing = false
+        animationIndex = 0
     }
 
-    private var gallery: some View {
-        let items=filtered
-        return VStack(alignment:.leading,spacing:12) {
-            HStack {
-                Text(category).font(.title2.bold())
+    private func tile(_ a: Asset, list: Bool = false) -> some View {
+        LibraryTile(asset:a,focused:focus == a.id,checked:project.selected.contains(a.id),list:list,
+                    choose:{ choose(a) },toggle:{ select(a.id) })
+            .contextMenu {
+                Button("添加到当前页面") { addLayer(a) }.disabled(project.page.layers.count >= 64)
+                Button(project.selected.contains(a.id) ? "取消导出选择" : "选择导出") { select(a.id) }
+                Button("导出 PNG") { exportPNG(a) }
+            }.id(a.id)
+    }
+
+    private func gallery(_ library: ResourceLibrary) -> some View {
+        let items = library.items
+        return VStack(spacing:0) {
+            HStack(alignment:.center,spacing:12) {
+                VStack(alignment:.leading,spacing:4) {
+                    Text(search.isEmpty ? category : "搜索结果").font(.system(size:27,weight:.bold)).lineLimit(1)
+                    Text("\(items.count) 项 · " + (project.selected.isEmpty ? "默认导出全部" : "已勾选 \(project.selected.count) 项"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
-                Text("\(items.count) 项").foregroundStyle(.secondary)
+                Picker("视图",selection:$listView) {
+                    Image(systemName:"square.grid.2x2").tag(false).accessibilityLabel("网格")
+                    Image(systemName:"list.bullet").tag(true).accessibilityLabel("列表")
+                }.labelsHidden().pickerStyle(.segmented).frame(width:78)
+                Menu {
+                    Button("勾选当前结果") { project.selected.formUnion(items.map(\.id)) }.disabled(items.isEmpty)
+                    Button("清空勾选，恢复导出全部") { project.selected.removeAll() }.disabled(project.selected.isEmpty)
+                    Divider()
+                    Button("导入与图标设置") { section = 0; inspecting = true }
+                    Button("生成字形") { section = 1; inspecting = true }
+                    Button("导出设置") { section = 2; inspecting = true }
+                } label: { Image(systemName:"ellipsis.circle").font(.title2) }
+                .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("资源操作")
+            }.padding(.horizontal,22).padding(.vertical,16)
+            Divider().padding(.horizontal,22)
+            if !inspecting && (exporting || status != "就绪") {
+                HStack {
+                    if exporting { ProgressView().controlSize(.small) }
+                    Text(exporting ? "正在导出…" : status).lineLimit(2).textSelection(.enabled)
+                    Spacer()
+                    if !exporting {
+                        Button { status = "就绪" } label: { Image(systemName:"xmark.circle.fill") }
+                            .buttonStyle(.plain).accessibilityLabel("关闭提示")
+                    }
+                }.font(.caption).padding(.horizontal,22).padding(.top,8)
             }
-            StudioSearch(prompt: "按名称或分类搜索", query: $search)
-            HStack {
-                Button("选择搜索结果") { project.selected.formUnion(items.map(\.id)) }
-                Button("清空") { project.selected.removeAll() }.disabled(project.selected.isEmpty)
-                Spacer()
-                Text(project.selected.isEmpty ? "导出全部" : "已选 \(project.selected.count)")
-                    .font(.caption).foregroundStyle(.secondary)
-            }.padding(.horizontal, 4)
-            if items.isEmpty {
-                VStack(spacing:12) {
-                    Image(systemName:"magnifyingglass").font(.largeTitle)
-                    Text("没有匹配的素材")
-                    Button("显示全部") { search="";category="全部资源" }
-                }.frame(maxWidth:.infinity,maxHeight:.infinity)
-            } else {
-                ScrollView {
-                    LazyVGrid(columns:[GridItem(.adaptive(minimum:112),spacing:8)],spacing:10) {
-                        ForEach(items) { a in tile(a) }
+            ScrollViewReader { proxy in
+                if items.isEmpty {
+                    VStack(spacing:12) {
+                        Image(systemName:category == ResourceLibrary.queue ? "checkmark.circle" : "magnifyingglass").font(.largeTitle)
+                        Text(category == ResourceLibrary.queue && project.selected.isEmpty ? "尚未勾选资源" : "没有匹配的素材")
+                        Button("返回浏览") { search = ""; category = ResourceLibrary.home }
+                    }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                } else {
+                    ScrollView {
+                        if library.shelves && !listView {
+                            LazyVStack(alignment:.leading,spacing:22) {
+                                ForEach(library.categories,id:\.self) { name in
+                                    shelf(name,assets:library.groups[name] ?? [])
+                                }
+                            }.padding(.vertical,16)
+                        } else if listView {
+                            LazyVStack(spacing:3) {
+                                ForEach(items) { a in tile(a,list:true) }
+                            }.padding(16)
+                        } else {
+                            LazyVGrid(columns:[GridItem(.adaptive(minimum:116,maximum:178),spacing:16)],spacing:20) {
+                                ForEach(items) { a in tile(a) }
+                            }.padding(22)
+                        }
+                    }.id(category + "/" + search)
+                }
+                if let index = items.firstIndex(where: { $0.id == focus }) {
+                    transport(items,index:index) { next in
+                        choose(next)
+                        if library.shelves && !listView { proxy.scrollTo(next.category,anchor:.top) }
+                        else { proxy.scrollTo(next.id,anchor:.center) }
                     }
                 }
             }
-        }.padding().navigationSplitViewColumnWidth(min:320,ideal:560,max:900)
+        }.background(Color(nsColor:.textBackgroundColor))
+        .onAppear {
+            if !items.contains(where: { $0.id == focus }), let first = items.first { choose(first) }
+        }
+        .onChange(of:items.map(\.id)) { ids in
+            if !ids.contains(focus) {
+                playing = false
+                if let first = items.first { choose(first) } else { focus = UInt32.max }
+            }
+        }
     }
+
+    private func shelf(_ name:String, assets:[Asset]) -> some View {
+        let size: CGFloat = name == "整屏模板" ? 164 : 114
+        return VStack(alignment:.leading,spacing:10) {
+            Button {
+                category = name
+                if let first = assets.first { choose(first) }
+            } label: {
+                HStack(spacing:6) {
+                    Text(name).font(.title2.bold())
+                    Image(systemName:"chevron.right").font(.headline).foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(assets.count) 项").foregroundStyle(.secondary).font(.caption)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).padding(.horizontal,22)
+            ScrollViewReader { row in
+                ScrollView(.horizontal,showsIndicators:false) {
+                    LazyHStack(alignment:.top,spacing:16) {
+                        ForEach(assets) { a in tile(a).frame(width:size) }
+                    }.padding(.horizontal,22)
+                }.frame(height:size+48)
+                .onChange(of:focus) { id in
+                    if assets.contains(where:{ $0.id == id }) { row.scrollTo(id,anchor:.center) }
+                }
+            }
+        }.id(name)
+    }
+
+    private func previewImage(_ a: Asset) -> Raster {
+        guard playing, a.kind == .animation else { return a.raster }
+        return assets.first { $0.id == 0x40000+UInt32(animationIndex) }?.raster ?? a.raster
+    }
+
+    private func transport(_ items:[Asset],index:Int,move:@escaping (Asset)->Void) -> some View {
+        let a = items[index]
+        return HStack(spacing:10) {
+            Thumb(raster:previewImage(a)).frame(width:46,height:46).background(.black).clipShape(RoundedRectangle(cornerRadius:6))
+            VStack(alignment:.leading,spacing:3) {
+                Text(a.libraryTitle).font(.headline)
+                Text(a.category).font(.caption).foregroundStyle(.secondary)
+            }.lineLimit(1)
+            Spacer()
+            Button { move(items[index-1]) } label: { Image(systemName:"backward.fill") }
+                .disabled(index == 0).help("上一项")
+            if a.kind == .animation {
+                Button { playing.toggle(); animationIndex = 0 } label: {
+                    Image(systemName:playing ? "stop.fill" : "play.fill")
+                }.help(playing ? "停止动画" : "播放动画")
+            }
+            Button { move(items[index+1]) } label: { Image(systemName:"forward.fill") }
+                .disabled(index+1 >= items.count).help("下一项")
+            Divider().frame(height:24)
+            Button { addLayer(a) } label: { Image(systemName:"plus.square.on.square") }
+                .help("添加到当前页面").disabled(project.page.layers.count >= 64)
+            Button { if !inspecting { section = 0 }; inspecting.toggle() } label: { Image(systemName:"sidebar.right") }.help("显示或隐藏检查器")
+        }.buttonStyle(.plain).font(.title3).padding(.horizontal,16).padding(.vertical,10)
+            .background(.bar).overlay(alignment:.top) { Divider() }
+    }
+
     private var inspector: some View {
-        ScrollView{VStack(alignment:.leading,spacing:14){Text("资源检查器").font(.title2.bold())
+        VStack(spacing:0) {
+            Picker("检查器",selection:$section) {
+                Text("素材").tag(0)
+                Text("字形").tag(1)
+                Text("导出").tag(2)
+            }.pickerStyle(.segmented).labelsHidden().padding(14)
+            ScrollView {
+                VStack(alignment:.leading,spacing:14) {
+                    if section == 0 { assetPanel }
+                    else if section == 1 { glyphPanel }
+                    else { exportPanel }
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,16).padding(.bottom,14)
+            }
+            Divider()
+            VStack(alignment:.leading,spacing:8) { exportActions }
+                .frame(maxWidth:.infinity,alignment:.leading).padding(14)
+        }.frame(width:286).background(Color(nsColor:.windowBackgroundColor))
+    }
+
+    @ViewBuilder private var assetPanel: some View {
+        if let a = current {
+            Thumb(raster:previewImage(a)).frame(width:240,height:210).frame(maxWidth:.infinity)
+                .background(.black).clipShape(RoundedRectangle(cornerRadius:10))
+            Text(a.name).font(.headline).textSelection(.enabled)
+            HStack {
+                Text(String(format:"ID 0x%08X",a.id))
+                Spacer()
+                Text("\(a.raster.width) × \(a.raster.height)")
+            }.font(.caption.monospaced())
+            HStack {
+                Button("添加到页面") { addLayer(a) }.disabled(project.page.layers.count >= 64)
+                Button("导出 PNG") { exportPNG(a) }
+            }
+            if a.kind == .icon || a.kind == .component {
+                Stepper("新尺寸 \(newSize) px",value:$newSize,in:8...240)
+                Button("生成等比缩放副本") {
+                    let h = max(1,Int(Double(newSize)*Double(a.raster.height)/Double(a.raster.width)))
+                    guard h <= 1024 else { status = "高度超过 1024"; return }
+                    add(a.name+"_\(newSize)","自定义资源",a.kind,a.raster.resized(newSize,h))
+                }
+            }
+            Divider()
+        }
+        Text("导入与扩展").font(.headline)
             Stepper("导入长边 \(project.imageSize) px",value:$project.imageSize,in:16...480,step:16)
             Button("添加门锁传感器图标 · 12 项") {
                 do {
@@ -200,7 +354,6 @@ struct Studio: View {
                     status = "已加载电量、信号和加载环"
                 } catch { status = error.localizedDescription }
             }
-            if let a=current {Text(a.name).font(.headline);Thumb(raster:playing ? (project.assets.first { $0.id == 0x40000+UInt32(animationIndex) }?.raster ?? a.raster) : a.raster).frame(width:240,height:240).frame(maxWidth:.infinity).background(.black).clipShape(RoundedRectangle(cornerRadius:12));HStack{Text(String(format:"ID 0x%08X",a.id));Spacer();Text("\(a.raster.width)×\(a.raster.height)")}.font(.caption.monospaced());HStack{Button("PNG 导出"){exportPNG(a)};if a.kind == .animation {Button(playing ? "停止":"播放动画"){playing.toggle();animationIndex=0}}};if a.kind == .icon || a.kind == .component {Stepper("新尺寸 \(newSize) px",value:$newSize,in:8...240);Button("生成等比缩放副本"){let h=max(1,Int(Double(newSize)*Double(a.raster.height)/Double(a.raster.width)));guard h<=1024 else{status="高度超过 1024";return};add(a.name+"_\(newSize)","自定义资源",a.kind,a.raster.resized(newSize,h))}}};Divider();glyphPanel;Divider();exportPanel;exportActions}.padding()}.navigationSplitViewColumnWidth(min:290,ideal:340,max:430)
     }
     @ViewBuilder private var glyphPanel: some View {
         Button("仅选中所有页面的文本层字形") {
@@ -235,6 +388,7 @@ struct Studio: View {
     }
 
     @ViewBuilder private var exportActions: some View {
+        Text(project.selected.isEmpty ? "默认导出全部资源" : "将导出勾选的 \(project.selected.count) 项").font(.caption)
         Button("导出 BIN + H + JSON") { exportPack() }
             .studioAction(primary: true)
             .disabled(exporting || (!compact && estimate>partition) || partition==0)
@@ -244,14 +398,15 @@ struct Studio: View {
     private func add(_ name:String,_ category:String,_ kind:ResourceKind,_ raster:Raster) {
         do {
             focus = try project.add(name:name, category:category, kind:kind, raster:raster)
+            search = ""; self.category = category
             status = "已创建副本"
         } catch { status = error.localizedDescription }
     }
-    private func importImages(){let p=NSOpenPanel();p.allowedContentTypes=[.png,.jpeg,.bmp,.tiff,.svg];p.allowsMultipleSelection=true;guard p.runModal() == .OK else{return};var batch = project;var n=0;for url in p.urls{guard let im=NSImage(contentsOf:url),let cg=im.cgImage(forProposedRect:nil,context:nil,hints:nil)else{continue};let s=Double(project.imageSize)/Double(max(cg.width,cg.height));let w=max(1,Int(Double(cg.width)*s)),h=max(1,Int(Double(cg.height)*s));if let r=Raster.from(cg,width:w,height:h){do { focus = try batch.add(name:url.deletingPathExtension().lastPathComponent,category:"导入图片",kind:.image,raster:r); n+=1 } catch {status=error.localizedDescription;return}}};project=batch;category="导入图片";status="导入 \(n) / \(p.urls.count) 张图片"}
+    private func importImages(){let p=NSOpenPanel();p.allowedContentTypes=[.png,.jpeg,.bmp,.tiff,.svg];p.allowsMultipleSelection=true;guard p.runModal() == .OK else{return};var batch = project;var n=0;for url in p.urls{guard let im=NSImage(contentsOf:url),let cg=im.cgImage(forProposedRect:nil,context:nil,hints:nil)else{continue};let s=Double(project.imageSize)/Double(max(cg.width,cg.height));let w=max(1,Int(Double(cg.width)*s)),h=max(1,Int(Double(cg.height)*s));if let r=Raster.from(cg,width:w,height:h){do { focus = try batch.add(name:url.deletingPathExtension().lastPathComponent,category:"导入图片",kind:.image,raster:r); n+=1 } catch {status=error.localizedDescription;return}}};project=batch;search="";category="导入图片";status="导入 \(n) / \(p.urls.count) 张图片"}
     private func makeGlyphs(){let scalars=Array(Set(project.chars.unicodeScalars)).sorted{$0.value<$1.value};guard scalars.count<=2048 else{status="字形数量超过 2048";return};let size=CGFloat(project.glyphSize);let font:NSFont;if project.fontName.isEmpty{font=NSFont.systemFont(ofSize:size)}else{guard let f=NSFont(name:project.fontName,size:size)else{status="字体未找到";return};font=f};var batch = project;var n=0;for sc in scalars where sc.value>=32 && sc.value != 127 {let t=NSAttributedString(string:String(sc),attributes:[.font:font,.foregroundColor:NSColor.white]);let width=max(project.glyphSize,Int(ceil(t.size().width))+4),height=project.glyphSize*2;let im=NSImage(size:NSSize(width:CGFloat(width),height:CGFloat(height)),flipped:false){_ in t.draw(at:NSPoint(x:2,y:CGFloat(height)-ceil(t.size().height)-2));return true};guard let cg=im.cgImage(forProposedRect:nil,context:nil,hints:nil),let r=Raster.from(cg,width:width,height:height,mask:true)else{continue};do {
             focus = try batch.setGlyph(sc,font:font.fontName,size:project.glyphSize,raster:r,
                                        advance:UInt16(min(65535,Int(ceil(t.size().width))+2)))
-        } catch { status=error.localizedDescription;return };n+=1};project=batch;category="Unicode 字库";status="已生成/更新 \(n) 个字形（仅更新同字体、同字号的同码位）"}
+        } catch { status=error.localizedDescription;return };n+=1};project=batch;search="";category="Unicode 字库";status="已生成/更新 \(n) 个字形（仅更新同字体、同字号的同码位）"}
     private func exportPNG(_ a:Asset){let p=NSSavePanel();p.allowedContentTypes=[.png];p.nameFieldStringValue=a.name+".png";guard p.runModal() == .OK,let u=p.url,let cg=a.raster.cgImage,let d=NSBitmapImageRep(cgImage:cg).representation(using:.png,properties:[:])else{return};do{try d.write(to:u,options:.atomic);status="PNG 已导出"}catch{status=error.localizedDescription}}
     @MainActor private func exportRuntime() {
         guard !exporting,partition > 0 else { return }
@@ -327,7 +482,7 @@ struct Studio: View {
         DocumentGroup(newDocument: ProjectDocument()) { file in
             Studio(project:file.$document.project)
         }
-        .defaultSize(width:1150, height:760)
+        .defaultSize(width:1180, height:780)
         .commands { ProjectCopyCommands() }
     }
 }

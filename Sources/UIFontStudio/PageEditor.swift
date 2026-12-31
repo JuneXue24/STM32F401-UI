@@ -29,6 +29,8 @@ struct PageEditor: View {
     @State private var draft: StudioPage?
     @State private var previous: CGPoint?
     @State private var textRequest: PageLayer?
+    @State private var showSources = true
+    @State private var showProperties = true
     @State private var mode = 0
     @State private var shape = UIResourceCore.ShapeStyle(.rounded)
     @State private var sampled = false
@@ -59,8 +61,10 @@ struct PageEditor: View {
 
     var body: some View {
         HStack(spacing:0) {
-            sources.frame(width:194)
-            Divider()
+            if showSources {
+                sources.frame(width:204).background(.bar)
+                Divider()
+            }
             VStack(spacing:12) {
                 HStack {
                     Picker("工具", selection:$mode) {
@@ -86,13 +90,13 @@ struct PageEditor: View {
                     Toggle("网格",isOn:$grid).toggleStyle(.checkbox).disabled(scale < 4)
 
                 }
-                .padding(9).studioSurface()
+                .padding(.horizontal,8).padding(.vertical,5).studioSurface()
                 HStack {
                     Button { undoManager?.undo() } label: { Image(systemName:"arrow.uturn.backward") }.help("撤销 ⌘Z")
                     Button { undoManager?.redo() } label: { Image(systemName:"arrow.uturn.forward") }.help("重做 ⇧⌘Z")
                     Toggle("吸附",isOn:$snapping).toggleStyle(.checkbox).disabled(mode != 0)
                     Spacer()
-                    Button("翻页预览") { previewing = true }.studioAction()
+                    Text("图层 \(page.layers.count) / 64").foregroundStyle(.secondary).monospacedDigit()
                 }.controlSize(.small).disabled(draft != nil)
                 CanvasWorkspace(panel: panel, camera: $camera, guides: $referenceLines,
                                 metrics: dragMetrics, snapping: snapping,
@@ -104,10 +108,31 @@ struct PageEditor: View {
                     Text(toolHint).lineLimit(1)
                 }.font(.caption).foregroundStyle(.secondary)
             }.padding()
-            Divider()
-            ScrollView { properties.padding() }.frame(width:264)
+            if showProperties {
+                Divider()
+                ScrollView { properties.padding() }.frame(width:274).background(Color(nsColor:.windowBackgroundColor))
+            }
         }
         .frame(minWidth:960,minHeight:660)
+        .tint(.pink)
+        .toolbar {
+            ToolbarItemGroup(placement:.navigation) {
+                Button { editing = false } label: { Label("资源库",systemImage:"chevron.left") }
+                    .keyboardShortcut("[",modifiers:.command).help("返回资源库")
+                Button { showSources.toggle() } label: { Label("素材",systemImage:"sidebar.left") }
+                    .help("显示或隐藏素材栏")
+            }
+            ToolbarItem(placement:.principal) {
+                Text(project.title).font(.headline).lineLimit(1).frame(maxWidth:220)
+            }
+            ToolbarItemGroup(placement:.primaryAction) {
+                Button { componentsOpen = true } label: { Label("组件库",systemImage:"square.grid.2x2") }
+                Button { previewing = true } label: { Label("翻页预览",systemImage:"play.fill") }
+                    .keyboardShortcut("p",modifiers:[.command,.shift]).help("翻页预览")
+                Button { showProperties.toggle() } label: { Label("属性",systemImage:"sidebar.right") }
+                    .keyboardShortcut("i",modifiers:[.command,.option]).help("显示或隐藏图层属性")
+            }
+        }
         .sheet(item:$textRequest) { layer in
             TextComposer(project:project,layer:layer) { updated,id in
                 project = updated
@@ -199,7 +224,6 @@ struct PageEditor: View {
 
     private var sources: some View {
         VStack(alignment:.leading,spacing:10) {
-            Button("返回资源库") { editing = false }.studioAction().keyboardShortcut("[",modifiers:.command)
             Button { settings = true } label: {
                 Label(panel.label,systemImage:"display")
             }.keyboardShortcut(",",modifiers:[.command,.shift]).help("屏幕与 Flash 设置")
@@ -220,8 +244,8 @@ struct PageEditor: View {
                             mode = 0
                         } label: {
                             HStack {
-                                Thumb(raster:a.raster).frame(width:36,height:36).background(.black)
-                                Text(a.name).lineLimit(1)
+                                LibraryArt(asset:a).frame(width:36,height:36)
+                                Text(a.libraryTitle).lineLimit(1)
                                 Spacer()
                                 Image(systemName:"plus")
                             }.contentShape(Rectangle())
@@ -473,7 +497,7 @@ struct PageEditor: View {
             Toggle("手绘层",isOn:$project.page.showInk)
             if mode == 4 {
                 ShapeInspector(style:$shape)
-            } else {
+            } else if [1,2,5,6].contains(mode) {
                 Stepper("笔宽  \(brush) px",value:$brush,in:1...15,step:2)
                 palette("画笔",$ink)
             }
