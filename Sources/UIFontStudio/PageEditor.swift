@@ -10,6 +10,7 @@ struct PageEditor: View {
     let export: () -> Void
     let exportAll: () -> Void
     let runtime: () -> Void
+    @State private var showingTheme = false
     @State private var testingBoard = false
     @State private var selectedField = 0
     @State private var guides = true
@@ -83,7 +84,7 @@ struct PageEditor: View {
                 }.controlSize(.small).disabled(draft != nil)
                 CanvasWorkspace(panel: panel, camera: $camera, guides: $referenceLines,
                                 metrics: dragMetrics, snapping: snapping,
-                                busy: managing || textRequest != nil || draft != nil || box != nil || previewing || settings || componentsOpen,
+                                busy: showingTheme || managing || textRequest != nil || draft != nil || box != nil || previewing || settings || componentsOpen,
                                 content: artboard)
                 HStack {
                     Text(panel.label + "  ·  RGB565").monospacedDigit()
@@ -119,6 +120,8 @@ struct PageEditor: View {
             ToolbarItemGroup(placement:.primaryAction) {
                 Button { managing = true } label: { Label("页面管理",systemImage:"rectangle.stack") }
                     .keyboardShortcut("g",modifiers:[.command,.shift]).help("页面管理")
+                Button { showingTheme = true } label: { Label("主题",systemImage:"paintpalette") }
+                    .help("主题与组件外观").disabled(busy || draft != nil || box != nil)
                 Button { componentsOpen = true } label: { Label("组件库",systemImage:"square.grid.2x2") }
                 Button { previewing = true } label: { Label("翻页预览",systemImage:"play.fill") }
                     .keyboardShortcut("p",modifiers:[.command,.shift]).help("翻页预览")
@@ -133,6 +136,7 @@ struct PageEditor: View {
                 mode = 0
             }
         }
+        .sheet(isPresented:$showingTheme) { ThemeStudio(project:$project) }
         .sheet(isPresented:$testingBoard) { BoardStudio(project:$project) }
         .sheet(isPresented:$managing) {
             PageManager(project:$project)
@@ -545,6 +549,7 @@ struct PageEditor: View {
         } else if section == 1 {
             VStack(alignment:.leading,spacing:12) {
                 Text("画布").font(.title3.bold())
+                Button("主题与组件外观") { showingTheme = true }.disabled(busy || draft != nil || box != nil)
                 palette("背景",$project.page.background)
                 Divider()
                 if mode == 4 { ShapeInspector(style:$shape,existingLayer:false); paintTools; Divider() }
@@ -747,6 +752,11 @@ struct PageEditor: View {
     @ViewBuilder private func controlSettings(_ value: Binding<PanelControl>) -> some View {
         let kind = value.wrappedValue.kind
         if kind == .button || kind == .keypad {
+            Picker("按键外形",selection:Binding(get:{ value.wrappedValue.profile ?? .rounded },set:{ profile in
+                value.wrappedValue.profile = profile == .rounded ? nil : profile
+            })) {
+                ForEach(ButtonProfile.allCases,id:\.self) { Text($0.rawValue) }
+            }.pickerStyle(.segmented)
             Picker(kind == .keypad ? "满 6 位按 OK" : "跳转",selection:value.target) {
                 Text("未设置").tag(nil as UInt32?)
                 ForEach(project.sheets) { sheet in

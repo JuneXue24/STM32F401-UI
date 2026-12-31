@@ -20,6 +20,7 @@ public struct PanelControl: Codable, Sendable {
     public var percent = 50
     public var caption = "NEXT"
     public var accent = 9
+    public var profile: ButtonProfile?
 
     public init(_ kind: ControlKind) { self.kind = kind }
 
@@ -27,6 +28,7 @@ public struct PanelControl: Codable, Sendable {
         (1..<StudioPage.colors.count).contains(accent) && (0...100).contains(percent)
             && (1...10).contains(caption.utf8.count) && caption.utf8.allSatisfy { (32...126).contains($0) }
             && !caption.allSatisfy(\.isWhitespace)
+            && (profile == nil || kind == .button || kind == .keypad)
             && (boardKey == nil || (kind == .button && (boardKey == "" || SmartLockKey.buttons.contains(boardKey ?? ""))))
             && (target == nil || kind == .button || kind == .keypad)
     }
@@ -39,7 +41,7 @@ public struct PanelControl: Codable, Sendable {
         func key(_ title: String, _ index: Int, _ x: Int, _ y: Int, _ width: Int, _ primary: Bool) {
             let down = pressed == index
             let fill = down ? 1 : primary ? accent : 8
-            let face = ShapeStyle(.rounded,outline:down ? 1 : accent,fill:fill,radius:8)
+            let face = ShapeStyle(.rounded,outline:down ? 1 : accent,fill:fill,radius:profile?.radius ?? 8)
             image.blit(face.render(width:width,height:32),x,y)
             image.text(title,x+(width-title.count*12+2)/2,y+(down ? 11 : 9),2,down ? .black : primary ? contrast : .white)
         }
