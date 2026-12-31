@@ -238,7 +238,7 @@ struct PageEditor: View {
             Divider()
             Button { componentsOpen = true } label: {
                 Label("组件库", systemImage: "square.grid.2x2")
-            }.studioAction(primary: true).disabled(draft != nil)
+            }.buttonStyle(.borderedProminent).disabled(draft != nil)
             Text("添加素材").font(.headline)
             StudioSearch(prompt: "名称或分类", query: $search)
             ScrollView {
@@ -561,7 +561,7 @@ struct PageEditor: View {
             Text("静态页面").font(.headline)
             Toggle("UIF2 无损压缩",isOn:$compact)
             Button("导出当前页",action:export)
-                .studioAction(primary: true).disabled(busy || project.partition == 0 || (!compact && project.partition < project.singleBytes))
+                .buttonStyle(.borderedProminent).disabled(busy || project.partition == 0 || (!compact && project.partition < project.singleBytes))
             Button("导出全部页面 · 原始 \(project.pageBytes.formatted()) B",action:exportAll)
                 .disabled(busy || project.partition == 0 || (!compact && project.partition < project.pageBytes))
             if !compact && project.partition < project.pageBytes {
@@ -604,9 +604,22 @@ struct PageEditor: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Toggle("显示字段边界",isOn:$guides)
+            Divider()
+            let actions = project.actionBindings
+            let current = actions.filter { $0.page == project.active }
+            Text("交互映射 · 本页 \(current.count) / 全部 \(actions.count)").font(.headline)
+            ForEach(current,id:\.action) { binding in
+                VStack(alignment:.leading,spacing:2) {
+                    Text(binding.label + (binding.target == nil ? " · 未连接" : "")).lineLimit(1)
+                    Text(binding.symbol).font(.caption.monospaced()).textSelection(.enabled).foregroundStyle(.secondary)
+                }
+            }
+            if actions.contains(where:{ $0.kind == "keypad" }) {
+                Text("键盘确认需接入业务验证回调。未接入时不会跳转。").font(.caption).foregroundStyle(.orange)
+            }
             Button("生成 STM32 工程文件",action:runtime)
-                .studioAction(primary: true).disabled(busy || project.partition == 0)
-            Text("包含所有页面、字形和 C99 运行时。下方静态导出不含动态字段。")
+                .buttonStyle(.borderedProminent).disabled(busy || project.partition == 0)
+            Text("含所有页面、字形、按键映射和 C99 运行时。静态导出不含交互逻辑。")
                 .font(.caption).foregroundStyle(.secondary)
         }.controlSize(.small)
     }

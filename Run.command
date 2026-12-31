@@ -47,5 +47,8 @@ for name in ui_display.h ui_pages.h ui_pages.c ui_assets.bin; do
 done
 xcrun clang -std=c99 -Wall -Wextra -Werror -I"$tmp/wide" "$tmp/wide/ui_runtime.c" "$tmp/wide/ui_pack.c" "$tmp/wide/ui_pages.c" Scripts/display-test.c -o "$tmp/wide-test"
 "$tmp/wide-test" "$tmp/wide/ui_assets.bin"
+xcrun swift run -c release uiresource runtime Examples/PageFlow.uifstudio "$tmp/flow"
+bash Scripts/check-actions.sh "$tmp/flow"
+xcrun clang -std=c99 -Wall -Wextra -Werror -I"$tmp/kit" -c "$tmp/kit/ui_actions.c" -o "$tmp/empty-actions.o"
 bash Scripts/build-mac-arm64.sh
 open "dist/UI Font Studio.app"

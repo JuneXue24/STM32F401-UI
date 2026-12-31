@@ -55,7 +55,8 @@ public extension StudioProject {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
         try encoder.encode(fontIndex(for:report)).write(to:temp.appendingPathComponent("ui_fonts.json"))
-        try Self.copyFirmware(["ui_runtime.h","ui_runtime.c","ui_pack.h","ui_pack.c",
+        try writeActions(to:temp)
+        try Self.copyFirmware(["Actions.md","ui_actions.h","ui_actions_impl.inc","ui_runtime.h","ui_runtime.c","ui_pack.h","ui_pack.c",
                                "ui_task.example.c","ui_task.example.h","link_receiver.c","link_receiver.h",
                                "link_wire.h","link_port.example.c","DeviceLink.md"],to:temp)
         try fm.moveItem(at:temp,to:target)

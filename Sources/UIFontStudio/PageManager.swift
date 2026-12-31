@@ -127,7 +127,7 @@ struct PageManager: View {
                 Spacer()
                 Text("\(links.count) 个控件 · \(missing) 个未设置").foregroundStyle(missing > 0 ? Color.orange : Color.secondary)
             }
-            Text("箭头表示 Mac 预览中的跳转。隐藏控件不响应点击，锁定控件需要先在图层面板解锁。")
+            Text("隐藏控件不生成按键映射。STM32 键盘跳转需要业务层验证，锁定控件需先解锁才能编辑。")
                 .foregroundStyle(.secondary).font(.callout)
             if links.isEmpty {
                 VStack(spacing:10) {

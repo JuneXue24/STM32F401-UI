@@ -1,5 +1,9 @@
 # STM32F401 · UI Runtime 0.9 · 240×240 RuntimeKit 示例
 
+## 可选交互模块
+
+以下步骤适用于原有静态翻页示例。v0.23.0 新导出的工程可按 [Actions.md](../Runtime/Actions.md) 使用 ui_actions_init 和 ui_actions_nav 代替原初始化和导航调用。请由业务层处理验证、实际按键和电机，保留单一 UI 任务。
+
 ## 接入顺序
 
 1. 把 ui_pack.c、ui_runtime.c、ui_pages.c 和配套头文件（含 ui_display.h）加入固件。用本包的 ui_assets.h 与 ui_assets.bin。若已有同名库请统一版本，避免重复编译。可选的 ui_task.example.c/h 依赖项目的 FreeRTOS。无需 Mac 端编译器源码。

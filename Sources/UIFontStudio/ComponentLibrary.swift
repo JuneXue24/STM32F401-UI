@@ -77,7 +77,7 @@ struct ComponentLibrary: View {
                     }.buttonStyle(.plain).disabled(project.page.layers.count >= 64)
                 }
             }
-            Text("在图层属性中设置跳转。交互仅用于 Mac 预览，保存为普通组件或导出页面时仅保留初始像素。")
+            Text("在图层属性中设置跳转。生成 STM32 工程时包含按键映射，普通组件与静态导出仅保留初始像素。")
                 .font(.caption).foregroundStyle(.secondary)
             Divider()
             HStack {
