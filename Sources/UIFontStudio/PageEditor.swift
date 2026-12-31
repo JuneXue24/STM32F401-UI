@@ -29,7 +29,8 @@ struct PageEditor: View {
     @State private var draft: StudioPage?
     @State private var previous: CGPoint?
     @State private var mode = 0
-    @State private var zoom = 2
+    @State private var camera = CanvasCamera()
+    @State private var referenceLines = CanvasGuides()
     @State private var brush = 1
     @State private var ink = 9
     @State private var componentsOpen = false
@@ -45,7 +46,7 @@ struct PageEditor: View {
     @State private var settings = false
     @State private var dragID: UUID?
     private var panel: UIResourceCore.Display { project.display }
-    private var scale: CGFloat { CGFloat(zoom) }
+    private var scale: CGFloat { camera.zoom }
     private var library: [Asset] {
         project.assets.filter {
             if search.isEmpty { return $0.kind != .glyph && $0.kind != .animation }
@@ -66,10 +67,8 @@ struct PageEditor: View {
                         Text("橡皮").tag(2)
                     }.labelsHidden().pickerStyle(.segmented).frame(width:218)
                     Spacer()
-                    Toggle("网格",isOn:$grid).toggleStyle(.checkbox).disabled(zoom < 4)
-                    Picker("",selection:$zoom) {
-                        ForEach([1,2,4,8],id:\.self) { Text("\($0)×").tag($0) }
-                    }.labelsHidden().frame(width:72)
+                    Toggle("网格",isOn:$grid).toggleStyle(.checkbox).disabled(scale < 4)
+
                 }
                 .padding(9).studioSurface()
                 HStack {
@@ -79,13 +78,10 @@ struct PageEditor: View {
                     Spacer()
                     Button("翻页预览") { previewing = true }.studioAction()
                 }.controlSize(.small).disabled(draft != nil)
-                GeometryReader { proxy in
-                    ScrollView([.horizontal,.vertical]) {
-                        artboard.padding(12)
-                            .frame(minWidth:proxy.size.width,minHeight:proxy.size.height)
-                    }
-                }.frame(maxWidth:.infinity,maxHeight:.infinity)
-                    .background(Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:10))
+                CanvasWorkspace(panel: panel, camera: $camera, guides: $referenceLines,
+                                metrics: dragMetrics, snapping: snapping,
+                                busy: draft != nil || box != nil || previewing || settings || componentsOpen,
+                                content: artboard)
                 HStack {
                     Text(panel.label + "  ·  RGB565").monospacedDigit()
                     Spacer()
@@ -108,7 +104,7 @@ struct PageEditor: View {
         .sheet(isPresented:$settings) { DisplaySettings(project:$project) }
         .onChange(of:project.display) { _ in
             draft=nil; previous=nil; dragID=nil; box=nil
-            zoom = max(panel.width,panel.height) > 240 ? 1 : 2
+            referenceLines = CanvasGuides()
         }
         .onAppear { selection = project.page.layers.last(where: { $0.editable })?.id }
         .onChange(of:project.page.editableIDs) { _ in
@@ -214,6 +210,11 @@ struct PageEditor: View {
         }.padding(12)
     }
 
+    private var dragMetrics: DragMetrics? {
+        guard let draft, mode == 0, dragID != nil else { return nil }
+        return DragMetrics(original:project.page,current:draft,ids:selected,guides:referenceLines)
+    }
+
     @ViewBuilder private var artboard: some View {
         if let r = try? page.render(project.assets) {
             let w = scale*CGFloat(panel.width), h = scale*CGFloat(panel.height)
@@ -233,7 +234,7 @@ struct PageEditor: View {
                             }
                         }
                     }
-                    if grid && zoom >= 4 {
+                    if grid && scale >= 4 {
                         Path { p in
                             for i in 1..<panel.width {
                                 let v = CGFloat(i)*scale
@@ -300,20 +301,10 @@ struct PageEditor: View {
                     if !selected.contains(hit.id) { selection = hit.id }
                 } else { selection = nil; return }
             }
-            if selected.count > 1 {
-                let dx = Int((value.translation.width/scale).rounded())
-                let dy = Int((value.translation.height/scale).rounded())
-                draft = project.page.arranged(selected, .move(dx, dy, snap: snapping))
-                return
-            }
-            guard let i = next.layers.firstIndex(where: { $0.id==dragID }) else { return }
-            let origin = project.page.layers[i]
-            let x = origin.x + Int((value.translation.width/scale).rounded())
-            let y = origin.y + Int((value.translation.height/scale).rounded())
-            next.layers[i].move(toX:x,y:y,display:panel)
-            if snapping && (x != origin.x || y != origin.y) {
-                next.layers[i].snap(on:panel,near:project.page.layers)
-            }
+            let dx = Int((value.translation.width/scale).rounded())
+            let dy = Int((value.translation.height/scale).rounded())
+            draft = project.page.arranged(selected, .move(dx, dy, snap: snapping), guides:referenceLines)
+            return
         } else {
             func point(_ p:CGPoint) -> (Int,Int) {
                 (max(0,min(panel.width-1,Int(p.x/scale))),max(0,min(panel.height-1,Int(p.y/scale))))

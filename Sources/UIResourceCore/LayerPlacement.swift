@@ -15,9 +15,9 @@ public extension PageLayer {
         }
     }
 
-    mutating func snap(on screen: Display, near layers: [PageLayer], tolerance: Int = 3) {
+    mutating func snap(on screen: Display, near layers: [PageLayer], tolerance: Int = 3, guides: CanvasGuides = CanvasGuides()) {
         let others = layers.filter { $0.visible && $0.id != id }
-        func nearest(_ p:Int, _ length:Int, _ extent:Int, _ peers:[(Int,Int)]) -> Int {
+        func nearest(_ p:Int, _ length:Int, _ extent:Int, _ peers:[(Int,Int)], _ lines: Set<Int>) -> Int {
             var result = p
             var best = max(0,tolerance)
             func consider(_ candidate:Int) {
@@ -27,6 +27,11 @@ public extension PageLayer {
                     result = candidate
                     best = delta-1
                 }
+            }
+            for line in lines.sorted() {
+                consider(line)
+                consider(line - length / 2)
+                consider(line - length)
             }
             consider(0)
             consider((extent-length)/2)
@@ -40,7 +45,7 @@ public extension PageLayer {
             }
             return result
         }
-        x = nearest(x,width,screen.width,others.map { ($0.x,$0.width) })
-        y = nearest(y,height,screen.height,others.map { ($0.y,$0.height) })
+        x = nearest(x,width,screen.width,others.map { ($0.x,$0.width) },guides.x)
+        y = nearest(y,height,screen.height,others.map { ($0.y,$0.height) },guides.y)
     }
 }

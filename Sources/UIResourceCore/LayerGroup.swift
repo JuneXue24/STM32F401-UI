@@ -21,7 +21,7 @@ public extension StudioPage {
     }
 
     /// Return nil when the layout would hide a layer or require negative spacing.
-    func arranged(_ ids: Set<UUID>, _ layout: GroupLayout) -> StudioPage? {
+    func arranged(_ ids: Set<UUID>, _ layout: GroupLayout, guides: CanvasGuides = CanvasGuides()) -> StudioPage? {
         let members = expanded(ids)
         let indices = layers.indices.filter { members.contains(layers[$0].id) }
         if case .move = layout {
@@ -49,7 +49,7 @@ public extension StudioPage {
             bounds.x += min(maxX, max(minX, dx))
             bounds.y += min(maxY, max(minY, dy))
             if snap && (dx != 0 || dy != 0) {
-                bounds.snap(on: display, near: layers.filter { !members.contains($0.id) })
+                bounds.snap(on: display, near: layers.filter { !members.contains($0.id) }, guides: guides)
             }
             let tx = min(maxX, max(minX, bounds.x - left))
             let ty = min(maxY, max(minY, bounds.y - top))
