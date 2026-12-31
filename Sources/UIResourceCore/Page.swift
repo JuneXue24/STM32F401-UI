@@ -4,6 +4,15 @@ public struct PageLayer: Codable, Identifiable, Sendable {
     public var id = UUID()
     public let source: UInt32
     public var x, y, width, height: Int
+    public var shape: ShapeStyle?
+    init(shape: ShapeStyle, x: Int, y: Int, width: Int, height: Int) {
+        self.source = UInt32.max
+        self.shape = shape
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
     public var groupID: UUID?
     public var label: String?
     public var locked: Bool?
@@ -63,7 +72,8 @@ public struct StudioPage: Codable, Sendable {
               ink.count == display.width*display.height, ink.allSatisfy({ Int($0) < Self.colors.count })
         else { throw ProjectError.invalid }
         for l in layers {
-            guard ids.contains(l.source), (1...display.width).contains(l.width), (1...display.height).contains(l.height),
+            let validSource = l.shape.map { $0.valid && l.source == UInt32.max && l.tint == 0 } ?? ids.contains(l.source)
+            guard validSource, (1...display.width).contains(l.width), (1...display.height).contains(l.height),
                   (1-l.width..<display.width).contains(l.x), (1-l.height..<display.height).contains(l.y),
                   Self.colors.indices.contains(l.tint) else { throw ProjectError.invalid }
         }
@@ -79,6 +89,24 @@ public struct StudioPage: Codable, Sendable {
             for x in 0..<width { pixels[row+x]=source.ink[sourceRow+x*sw/width] }
         }
         ink=pixels
+    }
+
+    /// Four-connected fill on the ink plane only. Mark on enqueue to visit each pixel once.
+    public mutating func floodInk(x: Int, y: Int, color: Int) {
+        let w = display.width, h = display.height
+        guard (0..<w).contains(x), (0..<h).contains(y), Self.colors.indices.contains(color) else { return }
+        let start = y*w+x, new = UInt8(color)
+        let old = ink[start]
+        guard old != new else { return }
+        var stack = [start]
+        ink[start] = new
+        while let i = stack.popLast() {
+            for j in [i-w,i+w,i-1,i+1] where j >= 0 && j < ink.count && ink[j] == old {
+                if abs(i-j) == 1 && i/w != j/w { continue }
+                ink[j] = new
+                stack.append(j)
+            }
+        }
     }
 
     public mutating func clearInk() { ink = Data(repeating:0,count:display.width*display.height) }
@@ -106,9 +134,7 @@ public struct StudioPage: Codable, Sendable {
         try validate(assets:assets)
         var r = Raster(display.width,display.height,background:transparent ? .clear : Self.colors[background])
         for l in layers where l.visible {
-            guard let a = assets.first(where:{ $0.id == l.source }) else { throw ProjectError.invalid }
-            let src = a.raster.width == l.width && a.raster.height == l.height
-                ? a.raster : a.raster.resized(l.width,l.height)
+            let src = try l.pixels(assets)
             r.blit(src,l.x,l.y,l.tint == 0 ? nil : Self.colors[l.tint])
         }
         if showInk {

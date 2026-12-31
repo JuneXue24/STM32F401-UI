@@ -29,6 +29,8 @@ struct PageEditor: View {
     @State private var draft: StudioPage?
     @State private var previous: CGPoint?
     @State private var mode = 0
+    @State private var shape = UIResourceCore.ShapeStyle(.rounded)
+    @State private var sampled = false
     @State private var camera = CanvasCamera()
     @State private var referenceLines = CanvasGuides()
     @State private var brush = 1
@@ -60,12 +62,24 @@ struct PageEditor: View {
             Divider()
             VStack(spacing:12) {
                 HStack {
-                    Picker("",selection:$mode) {
+                    Picker("工具", selection:$mode) {
                         Text("移动").tag(0)
                         Text("框选").tag(3)
                         Text("画笔").tag(1)
                         Text("橡皮").tag(2)
-                    }.labelsHidden().pickerStyle(.segmented).frame(width:218)
+                        Text("油漆桶").tag(5)
+                        Text("吸管").tag(6)
+                        Text("图形").tag(4)
+                    }.labelsHidden().frame(width:94)
+                    Menu(mode == 4 ? shape.kind.rawValue : "绘制图形") {
+                        ForEach(ShapeKind.allCases, id: \.self) { kind in
+                            Button(kind.rawValue) {
+                                if !kind.closed && shape.outline == 0 { shape.outline = ink }
+                                shape.kind = kind
+                                mode = 4
+                            }
+                        }
+                    }.frame(width:108)
                     Spacer()
                     Toggle("网格",isOn:$grid).toggleStyle(.checkbox).disabled(scale < 4)
 
@@ -85,7 +99,7 @@ struct PageEditor: View {
                 HStack {
                     Text(panel.label + "  ·  RGB565").monospacedDigit()
                     Spacer()
-                    Text(mode == 3 ? "拖框选中相交的可见图层" : mode == 0 ? "拖动选中图层 · 列表可多选" : "只修改顶层手绘像素")
+                    Text(toolHint).lineLimit(1)
                 }.font(.caption).foregroundStyle(.secondary)
             }.padding()
             Divider()
@@ -210,6 +224,17 @@ struct PageEditor: View {
         }.padding(12)
     }
 
+    private var toolHint: String {
+        switch mode {
+        case 0: return "拖动选中图层 · 列表可多选"
+        case 3: return "拖框选中相交的可见图层"
+        case 4: return project.page.layers.count >= 64 ? "图层已满，请先删除图层" : "拖动创建" + shape.kind.rawValue
+        case 5: return "仅填充手绘层的连通区域"
+        case 6: return "取合成画面最接近的调色板颜色"
+        default: return "只修改顶层手绘像素"
+        }
+    }
+
     private var dragMetrics: DragMetrics? {
         guard let draft, mode == 0, dragID != nil else { return nil }
         return DragMetrics(original:project.page,current:draft,ids:selected,guides:referenceLines)
@@ -273,7 +298,12 @@ struct PageEditor: View {
                         mode = 0
                     } else if let draft {
                         commit(draft)
+                        if mode == 4 {
+                            selectedIDs = Set(draft.layers.suffix(1).map(\.id))
+                            mode = 0
+                        }
                     }
+                    if sampled { sampled = false; mode = 1 }
                     draft = nil
                     previous = nil
                     dragID = nil
@@ -293,9 +323,8 @@ struct PageEditor: View {
                 let px = Int(value.startLocation.x/scale), py = Int(value.startLocation.y/scale)
                 if let hit = next.layers.last(where: { l in
                     guard l.editable,px>=l.x,px<l.x+l.width,py>=l.y,py<l.y+l.height,
-                          let a=project.assets.first(where:{ $0.id==l.source }) else { return false }
-                    return a.raster.pixel((px-l.x)*a.raster.width/l.width,
-                                          (py-l.y)*a.raster.height/l.height).a > 0
+                          let image = try? l.pixels(project.assets) else { return false }
+                    return image.pixel(px-l.x,py-l.y).a > 0
                 }) {
                     dragID = hit.id
                     if !selected.contains(hit.id) { selection = hit.id }
@@ -309,7 +338,28 @@ struct PageEditor: View {
             func point(_ p:CGPoint) -> (Int,Int) {
                 (max(0,min(panel.width-1,Int(p.x/scale))),max(0,min(panel.height-1,Int(p.y/scale))))
             }
+            if mode == 4 {
+                next = project.page
+                guard next.addShape(shape, from:point(value.startLocation), to:point(value.location)) != nil else { return }
+                draft = next
+                return
+            }
+            if mode == 6 {
+                if !sampled, let color = try? next.sampleInk(at:point(value.startLocation), assets:project.assets) {
+                    ink = color
+                    shape.outline = color
+                    sampled = true
+                }
+                return
+            }
             next.showInk = true
+            if mode == 5 {
+                guard draft == nil else { return }
+                let p = point(value.startLocation)
+                next.floodInk(x:p.0,y:p.1,color:ink)
+                draft = next
+                return
+            }
             next.stroke(from:point(previous ?? value.startLocation),to:point(value.location),
                         color:mode == 1 ? ink : 0,size:brush)
             previous = value.location
@@ -337,7 +387,7 @@ struct PageEditor: View {
     }
 
     private func layerRow(_ layer: PageLayer) -> some View {
-        let name = layer.label ?? project.assets.first { $0.id == layer.source }?.name ?? "缺少素材"
+        let name = layer.label ?? layer.shape?.kind.rawValue ?? project.assets.first { $0.id == layer.source }?.name ?? "缺少素材"
         return HStack(spacing: 6) {
             if layer.editable && layer.groupID == nil {
                 Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
@@ -399,12 +449,16 @@ struct PageEditor: View {
         VStack(alignment:.leading,spacing:12) {
             Text("图层  \(project.page.layers.count) / 64").font(.headline)
             Toggle("手绘层",isOn:$project.page.showInk)
-            Stepper("笔宽  \(brush) px",value:$brush,in:1...15,step:2)
-            palette("画笔",$ink)
+            if mode == 4 {
+                ShapeInspector(style:$shape)
+            } else {
+                Stepper("笔宽  \(brush) px",value:$brush,in:1...15,step:2)
+                palette("画笔",$ink)
+            }
             Button("清空手绘") { confirmClear = true }
             Divider()
             selectionTools
-            if let i = index { controls(i) }
+            if mode != 4, let i = index { controls(i) }
             if project.page.layers.isEmpty {
                 Text("在左侧点选素材，再拖动调整位置。").font(.caption).foregroundStyle(.secondary)
             }
@@ -473,6 +527,7 @@ struct PageEditor: View {
 
     private func commit(_ next: StudioPage) {
         let old = project.page
+        if [1,2,5].contains(mode) && old.ink == next.ink && old.showInk == next.showInk { return }
         if mode == 0 && old.layers.elementsEqual(next.layers, by: { $0.x == $1.x && $0.y == $1.y }) { return }
         project.page = next
     }
@@ -557,7 +612,15 @@ struct PageEditor: View {
                     }
                 }
             }
-            palette("图层着色",binding.tint,original:true)
+            if let current = l.shape {
+                ShapeInspector(style: Binding(get: { binding.wrappedValue.shape ?? current }, set: { value in
+                    var layer = binding.wrappedValue
+                    layer.restyle(value,on:panel)
+                    binding.wrappedValue = layer
+                }))
+            } else {
+                palette("图层着色",binding.tint,original:true)
+            }
             HStack {
                 Button("上移") { reorder(1) }.disabled(i+1 == project.page.layers.count)
                 Button("下移") { reorder(-1) }.disabled(i == 0)
