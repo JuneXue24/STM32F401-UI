@@ -322,6 +322,7 @@ struct Studio: View {
             Studio(project:file.$document.project)
         }
         .defaultSize(width:1150, height:760)
+        .commands { ProjectCopyCommands() }
     }
 }
 #else

@@ -4,6 +4,9 @@ public struct PageLayer: Codable, Identifiable, Sendable {
     public var id = UUID()
     public let source: UInt32
     public var x, y, width, height: Int
+    public var groupID: UUID?
+    public var label: String?
+    public var locked: Bool?
     public var visible = true
     public var tint = 0
 
@@ -53,6 +56,7 @@ public struct StudioPage: Codable, Sendable {
     }
 
     public func validate(assets: [Asset]) throws {
+        try validateEditing()
         let ids = Set(assets.map(\.id))
         guard fields.count == 4, fields.allSatisfy({  $0.fits(display) }), layers.count <= 64, Set(layers.map(\.id)).count == layers.count,
               (1..<Self.colors.count).contains(background),

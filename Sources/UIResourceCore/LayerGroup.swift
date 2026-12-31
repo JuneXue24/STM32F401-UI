@@ -14,16 +14,21 @@ public extension StudioPage {
         let left = max(0, min(x1, x2)), right = min(Double(display.width), max(x1, x2))
         let top = max(0, min(y1, y2)), bottom = min(Double(display.height), max(y1, y2))
         guard right > left, bottom > top else { return [] }
-        return Set(layers.filter { layer in
+        return expanded(Set(layers.filter { layer in
             layer.visible && Double(layer.x) < right && Double(layer.x + layer.width) > left &&
                 Double(layer.y) < bottom && Double(layer.y + layer.height) > top
-        }.map(\.id))
+        }.map(\.id)))
     }
 
     /// Return nil when the layout would hide a layer or require negative spacing.
     func arranged(_ ids: Set<UUID>, _ layout: GroupLayout) -> StudioPage? {
-        let indices = layers.indices.filter { layers[$0].visible && ids.contains(layers[$0].id) }
-        guard indices.count >= 2 else { return nil }
+        let members = expanded(ids)
+        let indices = layers.indices.filter { members.contains(layers[$0].id) }
+        if case .move = layout {
+            guard !indices.isEmpty else { return nil }
+        } else {
+            guard indices.count >= 2, indices.allSatisfy({ layers[$0].groupID == nil }) else { return nil }
+        }
         let group = indices.map { layers[$0] }
         guard var bounds = group.first else { return nil }
         let left = group.map(\.x).min()!, top = group.map(\.y).min()!
@@ -44,7 +49,7 @@ public extension StudioPage {
             bounds.x += min(maxX, max(minX, dx))
             bounds.y += min(maxY, max(minY, dy))
             if snap && (dx != 0 || dy != 0) {
-                bounds.snap(on: display, near: layers.filter { !ids.contains($0.id) })
+                bounds.snap(on: display, near: layers.filter { !members.contains($0.id) })
             }
             let tx = min(maxX, max(minX, bounds.x - left))
             let ty = min(maxY, max(minY, bounds.y - top))

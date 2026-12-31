@@ -1,5 +1,6 @@
 #if os(macOS)
 import SwiftUI
+import AppKit
 import UIResourceCore
 
 struct PageEditor: View {
@@ -15,12 +16,15 @@ struct PageEditor: View {
     let png: () -> Void
     let busy: Bool
     let status: String
+    @FocusState private var canvasFocused: Bool
+    @State private var renameID: UUID?
+    @State private var nameDraft = ""
     @State private var selectedIDs = Set<UUID>()
     @State private var box: CGRect?
-    private var selected: Set<UUID> { selectedIDs.intersection(project.page.visibleIDs) }
+    private var selected: Set<UUID> { project.page.expanded(selectedIDs) }
     private var selection: UUID? {
-        get { selectedIDs.count == 1 ? selectedIDs.first : nil }
-        nonmutating set { selectedIDs = newValue.map { [$0] } ?? [] }
+        get { selected.count == 1 ? selected.first : nil }
+        nonmutating set { selectedIDs = newValue.map { project.page.expanded([$0]) } ?? [] }
     }
     @State private var draft: StudioPage?
     @State private var previous: CGPoint?
@@ -106,17 +110,28 @@ struct PageEditor: View {
             draft=nil; previous=nil; dragID=nil; box=nil
             zoom = max(panel.width,panel.height) > 240 ? 1 : 2
         }
-        .onAppear { selection = project.page.layers.last?.id }
-        .onChange(of:project.page.layers.filter(\.visible).map(\.id)) { _ in
+        .onAppear { selection = project.page.layers.last(where: { $0.editable })?.id }
+        .onChange(of:project.page.editableIDs) { _ in
             selectedIDs = selected
         }
         .onChange(of:project.active) { _ in
-            selection = project.page.layers.last?.id
+            selection = project.page.layers.last(where: { $0.editable })?.id
             box = nil
             dragID = nil
             draft = nil
             previous = nil
             mode = 0
+        }
+        .alert("图层名称", isPresented: Binding(get: { renameID != nil }, set: { if !$0 { renameID = nil } })) {
+            TextField("留空恢复素材名称", text: $nameDraft)
+            Button("取消", role: .cancel) { renameID = nil }
+            Button("确定") {
+                if let i = project.page.layers.firstIndex(where: { $0.id == renameID && !$0.isLocked }) {
+                    let name = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    project.page.layers[i].label = name.isEmpty ? nil : name
+                }
+                renameID = nil
+            }.disabled(nameDraft.count > 48)
         }
         .confirmationDialog("清空手绘像素？",isPresented:$confirmClear) {
             Button("清空",role:.destructive) { project.page.clearInk() }
@@ -155,7 +170,7 @@ struct PageEditor: View {
     private func theme(_ background:Int,_ color:Int) {
         var next = project.page
         next.background = background
-        for i in next.layers.indices {
+        for i in next.layers.indices where !next.layers[i].isLocked {
             let source = next.layers[i].source
             if let a = project.assets.first(where:{ $0.id == source }),
                a.kind == .icon || a.kind == .glyph { next.layers[i].tint = color }
@@ -233,7 +248,7 @@ struct PageEditor: View {
                         }.stroke(.white.opacity(0.24),lineWidth:0.5)
                     }
                     if mode == 0 || mode == 3 {
-                        ForEach(page.layers.filter { $0.visible && selectedIDs.contains($0.id) }) { l in
+                        ForEach(page.layers.filter { $0.visible && selected.contains($0.id) }) { l in
                             Rectangle().strokeBorder(Color.accentColor,lineWidth:1.5)
                                 .frame(width:CGFloat(l.width)*scale,height:CGFloat(l.height)*scale)
                                 .offset(x:CGFloat(l.x)*scale,y:CGFloat(l.y)*scale)
@@ -246,6 +261,9 @@ struct PageEditor: View {
                             .offset(x:box.minX,y:box.minY)
                     }
                 }.clipped().contentShape(Rectangle())
+                .focusable()
+                .focused($canvasFocused)
+                .onMoveCommand(perform: nudge)
                 .gesture(DragGesture(minimumDistance:0).onChanged(update).onEnded { value in
                     update(value)
                     if let box {
@@ -263,6 +281,7 @@ struct PageEditor: View {
     }
 
     private func update(_ value: DragGesture.Value) {
+        if !canvasFocused { canvasFocused = true }
         if mode == 3 {
             box = CGRect(origin:value.startLocation,size:value.translation).standardized
             return
@@ -272,7 +291,7 @@ struct PageEditor: View {
             if dragID == nil {
                 let px = Int(value.startLocation.x/scale), py = Int(value.startLocation.y/scale)
                 if let hit = next.layers.last(where: { l in
-                    guard l.visible,px>=l.x,px<l.x+l.width,py>=l.y,py<l.y+l.height,
+                    guard l.editable,px>=l.x,px<l.x+l.width,py>=l.y,py<l.y+l.height,
                           let a=project.assets.first(where:{ $0.id==l.source }) else { return false }
                     return a.raster.pixel((px-l.x)*a.raster.width/l.width,
                                           (py-l.y)*a.raster.height/l.height).a > 0
@@ -326,6 +345,65 @@ struct PageEditor: View {
         }
     }
 
+    private func layerRow(_ layer: PageLayer) -> some View {
+        let name = layer.label ?? project.assets.first { $0.id == layer.source }?.name ?? "缺少素材"
+        return HStack(spacing: 6) {
+            if layer.editable && layer.groupID == nil {
+                Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
+                    .draggable(layer.id.uuidString).help("拖到另一图层调整顺序")
+            }
+            Button { project.page.setVisible(!layer.visible, for: layer.id) } label: {
+                Image(systemName:layer.visible ? "eye" : "eye.slash")
+            }.disabled(layer.isLocked).help("显示或隐藏整组")
+            Button {
+                project.page.setLocked(!layer.isLocked, for: layer.id)
+            } label: {
+                Image(systemName: layer.isLocked ? "lock.fill" : "lock.open")
+            }.help(layer.isLocked ? "解锁" : "锁定")
+            Button {
+                let ids = project.page.members(of: layer.id)
+                selectedIDs = selected.contains(layer.id) ? selected.subtracting(ids) : selected.union(ids)
+                mode = 0
+                canvasFocused = true
+            } label: {
+                Image(systemName: selected.contains(layer.id) ? "checkmark.circle.fill" : "circle")
+            }.disabled(!layer.editable).help("切换多选")
+            Button {
+                selection = layer.id
+                mode = 0
+                canvasFocused = true
+            } label: {
+                HStack(spacing: 3) {
+                    if layer.groupID != nil { Image(systemName:"square.stack.3d.up") }
+                    Text(name).lineLimit(1)
+                }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+            }.disabled(!layer.editable)
+        }.buttonStyle(.plain).padding(5)
+            .background(selected.contains(layer.id) ? Color.accentColor.opacity(0.18) : Color.clear,
+                        in:RoundedRectangle(cornerRadius:5))
+            .dropDestination(for: String.self) { values, _ in
+                guard draft == nil, box == nil, values.count == 1,
+                      let source = UUID(uuidString: values[0]) else { return false }
+                var next = project.page
+                guard next.reorderLayer(source, onto: layer.id) else { return false }
+                project.page = next
+                selection = source
+                return true
+            }
+            .contextMenu {
+                Button("重命名") {
+                    nameDraft = layer.label ?? ""
+                    renameID = layer.id
+                }.disabled(layer.isLocked)
+                Button(layer.isLocked ? "解锁" : "锁定") { project.page.setLocked(!layer.isLocked, for:layer.id) }
+                Button(layer.groupID == nil ? "复制图层" : "复制整组") { duplicate([layer.id]) }
+                    .disabled(!layer.editable || project.page.layers.count + project.page.members(of:layer.id).count > 64)
+                Button(layer.groupID == nil ? "删除图层" : "删除整组", role:.destructive) {
+                    remove([layer.id])
+                }.disabled(!layer.editable)
+            }
+    }
+
     private var properties: some View {
         VStack(alignment:.leading,spacing:12) {
             Text("图层  \(project.page.layers.count) / 64").font(.headline)
@@ -341,41 +419,9 @@ struct PageEditor: View {
             }
             ScrollView {
                 VStack(spacing:1) {
-            ForEach(Array(project.page.layers.reversed())) { layer in
-                HStack {
-                    Button {
-                        if let i = project.page.layers.firstIndex(where:{ $0.id == layer.id }) {
-                            project.page.layers[i].visible.toggle()
-                        }
-                    } label: { Image(systemName:layer.visible ? "eye" : "eye.slash") }
-                    Button {
-                        if selected.contains(layer.id) { selectedIDs.remove(layer.id) }
-                        else { selectedIDs = selected.union([layer.id]) }
-                        mode = 0
-                    } label: {
-                        Image(systemName: selected.contains(layer.id) ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(selected.contains(layer.id) ? Color.accentColor : Color.secondary)
-                    }.disabled(!layer.visible).help("切换多选")
-                    Button {
-                        selection = layer.id
-                        mode = 0
-                    } label: {
-                        Text(project.assets.first(where: { $0.id == layer.source })?.name ?? "缺少素材")
-                            .frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                    ForEach(Array(project.page.layers.reversed())) { layer in
+                        layerRow(layer)
                     }
-                }.buttonStyle(.plain).padding(5)
-                    .background(selectedIDs.contains(layer.id) ? Color.accentColor.opacity(0.18) : Color.clear,
-                                in:RoundedRectangle(cornerRadius:5))
-                .contextMenu {
-                    Button("复制图层") { duplicate(layer) }.disabled(project.page.layers.count>=64)
-                    Button(layer.visible ? "隐藏图层" : "显示图层") {
-                        if let j=project.page.layers.firstIndex(where:{ $0.id==layer.id }) {
-                            project.page.layers[j].visible.toggle()
-                        }
-                    }
-                    Button("删除图层",role:.destructive) { remove(layer) }
-                }
-            }
                 }
             }.frame(height:min(145,CGFloat(project.page.layers.count)*31))
             palette("背景",$project.page.background)
@@ -452,21 +498,41 @@ struct PageEditor: View {
             HStack {
                 Text("已选 \(selected.count)").monospacedDigit()
                 Spacer()
-                Button("全选") { selectedIDs = project.page.visibleIDs; mode = 0 }
-                    .disabled(project.page.visibleIDs.isEmpty)
+                Button("全选") { selectedIDs = project.page.editableIDs; mode = 0; canvasFocused = true }
+                    .disabled(project.page.editableIDs.isEmpty)
                 Button("取消") { selection = nil }.disabled(selectedIDs.isEmpty)
             }
-            if selected.count > 1 {
-                Menu("对齐到选区") {
-                    ForEach(LayerPlacement.allCases, id:\.rawValue) { edge in
-                        layoutButton(edge.rawValue, .align(edge))
+            if !selected.isEmpty {
+                HStack {
+                    Button("复制") { duplicate(selected) }.keyboardShortcut("d",modifiers:.command)
+                        .disabled(project.page.layers.count + selected.count > 64)
+                    Button("删除", role:.destructive) { remove(selected) }
+                    Button("锁定") {
+                        var next = project.page
+                        for id in selected { next.setLocked(true, for:id) }
+                        project.page = next
+                        selection = nil
                     }
                 }
-                HStack {
-                    layoutButton("水平等距", .distribute(horizontal:true))
-                    layoutButton("垂直等距", .distribute(horizontal:false))
+            }
+            if selected.count > 1 {
+                let grouped = project.page.layers.contains { selected.contains($0.id) && $0.groupID != nil }
+                Button(grouped ? "取消组合" : "组合") {
+                    project.page.group(selected, together: !grouped)
+                    canvasFocused = true
                 }
-                Text("等距需要至少三个图层和足够空间。").foregroundStyle(.secondary)
+                if !grouped {
+                    Menu("对齐到选区") {
+                        ForEach(LayerPlacement.allCases, id:\.rawValue) { edge in
+                            layoutButton(edge.rawValue, .align(edge))
+                        }
+                    }
+                    HStack {
+                        layoutButton("水平等距", .distribute(horizontal:true))
+                        layoutButton("垂直等距", .distribute(horizontal:false))
+                    }
+                    Text("等距需要至少三个图层和足够空间。").foregroundStyle(.secondary)
+                }
             }
         }.controlSize(.small).font(.caption).disabled(draft != nil || box != nil)
     }
@@ -477,7 +543,7 @@ struct PageEditor: View {
         let binding = Binding<PageLayer>(get:{
             project.page.layers.first(where:{ $0.id == l.id }) ?? l
         },set:{ updated in
-            guard let j = project.page.layers.firstIndex(where:{ $0.id == l.id }) else { return }
+            guard let j = project.page.layers.firstIndex(where:{ $0.id == l.id && $0.editable && $0.groupID == nil }) else { return }
             var adjusted = updated
             adjusted.move(toX:updated.x,y:updated.y,display:panel)
             project.page.layers[j] = adjusted
@@ -501,8 +567,6 @@ struct PageEditor: View {
                 }
             }
             palette("图层着色",binding.tint,original:true)
-            Button("复制图层") { duplicate(l) }.keyboardShortcut("d",modifiers:.command)
-                .disabled(project.page.layers.count>=64)
             HStack {
                 Button("上移") { reorder(1) }.disabled(i+1 == project.page.layers.count)
                 Button("下移") { reorder(-1) }.disabled(i == 0)
@@ -511,31 +575,38 @@ struct PageEditor: View {
                     centered.move(toX:(panel.width-l.width)/2,y:(panel.height-l.height)/2,display:panel)
                     binding.wrappedValue = centered
                 }
-                Button(role:.destructive) {
-                    remove(l)
-                } label: { Image(systemName:"trash") }
+
             }
         }.font(.caption)
     }
 
-    private func duplicate(_ layer:PageLayer) {
-        guard project.page.layers.count<64 else { return }
-        var copy=layer
-        copy.id=UUID()
-        copy.move(toX:layer.x+4,y:layer.y+4,display:panel)
-        project.page.layers.append(copy)
-        selection=copy.id
-        mode=0
+    private func duplicate(_ ids: Set<UUID>) {
+        var next = project.page
+        let copies = next.duplicateLayers(ids)
+        guard !copies.isEmpty else { return }
+        project.page = next
+        selectedIDs = copies
+        mode = 0
+        canvasFocused = true
     }
 
-    private func remove(_ l:PageLayer) {
-        project.page.layers.removeAll { $0.id==l.id }
-        if selection==l.id { selection=project.page.layers.last?.id }
+    private func remove(_ ids: Set<UUID>) {
+        project.page.deleteLayers(ids)
+        selectedIDs.subtract(ids)
+    }
+
+    private func nudge(_ direction: MoveCommandDirection) {
+        guard canvasFocused, mode == 0, draft == nil, !selected.isEmpty else { return }
+        let step = NSEvent.modifierFlags.contains(.shift) ? 10 : 1
+        let dx = direction == .left ? -step : direction == .right ? step : 0
+        let dy = direction == .up ? -step : direction == .down ? step : 0
+        if let next = project.page.arranged(selected, .move(dx, dy, snap:false)) { commit(next) }
     }
 
     private func reorder(_ delta:Int) {
         guard let i = index, project.page.layers.indices.contains(i+delta) else { return }
-        project.page.layers.swapAt(i,i+delta)
+        var next = project.page
+        if next.reorderLayer(next.layers[i].id, onto:next.layers[i+delta].id) { project.page = next }
     }
 }
 #endif
