@@ -29,6 +29,9 @@ struct PageEditor: View {
     @State private var draft: StudioPage?
     @State private var previous: CGPoint?
     @State private var textRequest: PageLayer?
+    @State private var section = 0
+    @State private var layerSearch = ""
+    @State private var layerFilter = LayerFilter.all
     @State private var showSources = true
     @State private var showProperties = true
     @State private var mode = 0
@@ -55,7 +58,7 @@ struct PageEditor: View {
     private var library: [Asset] {
         project.assets.filter {
             if search.isEmpty { return $0.kind != .glyph && $0.kind != .animation }
-            return $0.name.localizedCaseInsensitiveContains(search) || $0.category.contains(search)
+            return $0.libraryTitle.localizedCaseInsensitiveContains(search) || $0.name.localizedCaseInsensitiveContains(search) || $0.category.contains(search)
         }
     }
 
@@ -66,34 +69,11 @@ struct PageEditor: View {
                 Divider()
             }
             VStack(spacing:12) {
-                HStack {
-                    Picker("工具", selection:$mode) {
-                        Text("移动").tag(0)
-                        Text("框选").tag(3)
-                        Text("画笔").tag(1)
-                        Text("橡皮").tag(2)
-                        Text("油漆桶").tag(5)
-                        Text("吸管").tag(6)
-                        Text("图形").tag(4)
-                        Text("文字").tag(7)
-                    }.labelsHidden().frame(width:94)
-                    Menu(mode == 4 ? shape.kind.rawValue : "绘制图形") {
-                        ForEach(ShapeKind.allCases, id: \.self) { kind in
-                            Button(kind.rawValue) {
-                                if !kind.closed && shape.outline == 0 { shape.outline = ink }
-                                shape.kind = kind
-                                mode = 4
-                            }
-                        }
-                    }.frame(width:108)
-                    Spacer()
-                    Toggle("网格",isOn:$grid).toggleStyle(.checkbox).disabled(scale < 4)
-
-                }
-                .padding(.horizontal,8).padding(.vertical,5).studioSurface()
+                CanvasTools(mode:$mode,shape:$shape,ink:ink).disabled(draft != nil || box != nil)
                 HStack {
                     Button { undoManager?.undo() } label: { Image(systemName:"arrow.uturn.backward") }.help("撤销 ⌘Z")
                     Button { undoManager?.redo() } label: { Image(systemName:"arrow.uturn.forward") }.help("重做 ⇧⌘Z")
+                    Toggle("网格",isOn:$grid).toggleStyle(.checkbox).disabled(scale < 4).help("放大到 400% 后可用")
                     Toggle("吸附",isOn:$snapping).toggleStyle(.checkbox).disabled(mode != 0)
                     Spacer()
                     Text("图层 \(page.layers.count) / 64").foregroundStyle(.secondary).monospacedDigit()
@@ -110,7 +90,15 @@ struct PageEditor: View {
             }.padding()
             if showProperties {
                 Divider()
-                ScrollView { properties.padding() }.frame(width:274).background(Color(nsColor:.windowBackgroundColor))
+                VStack(spacing:0) {
+                    Picker("属性面板",selection:$section) {
+                        Text("图层").tag(0)
+                        Text("画布").tag(1)
+                        Text("导出").tag(2)
+                    }.pickerStyle(.segmented).labelsHidden().padding(12)
+                    Divider()
+                    ScrollView { properties.padding(12) }.id(section)
+                }.frame(width:286).background(Color(nsColor:.windowBackgroundColor))
             }
         }
         .frame(minWidth:960,minHeight:660)
@@ -146,6 +134,7 @@ struct PageEditor: View {
         .sheet(isPresented: $componentsOpen) {
             ComponentLibrary(project: $project) { id in
                 selection = id
+                section = 0
                 mode = 0
             }
         }
@@ -158,7 +147,15 @@ struct PageEditor: View {
         .onChange(of:project.page.editableIDs) { _ in
             selectedIDs = selected
         }
+        .onChange(of:mode) { tool in
+            if tool == 4 || [1,2,5,6].contains(tool) {
+                section = 1
+                showProperties = true
+            } else if tool == 0 || tool == 3 { section = 0 }
+        }
         .onChange(of:project.active) { _ in
+            layerFilter = .all
+            layerSearch = ""
             selection = project.page.layers.last(where: { $0.editable })?.id
             box = nil
             dragID = nil
@@ -241,6 +238,7 @@ struct PageEditor: View {
                             let layer = PageLayer(a,display:panel)
                             project.page.layers.append(layer)
                             selection = layer.id
+                            section = 0
                             mode = 0
                         } label: {
                             HStack {
@@ -432,8 +430,8 @@ struct PageEditor: View {
         }
     }
 
-    private func layerRow(_ layer: PageLayer) -> some View {
-        let name = layer.label ?? layer.control?.kind.rawValue ?? layer.text?.content ?? layer.shape?.kind.rawValue ?? project.assets.first { $0.id == layer.source }?.name ?? "缺少素材"
+    private func layerRow(_ entry: LayerEntry) -> some View {
+        let layer = entry.layer
         return HStack(spacing: 6) {
             if layer.editable && layer.groupID == nil {
                 Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
@@ -462,11 +460,12 @@ struct PageEditor: View {
             } label: {
                 HStack(spacing: 3) {
                     if layer.groupID != nil { Image(systemName:"square.stack.3d.up") }
-                    Text(name).lineLimit(1)
+                    Image(systemName:entry.symbol).foregroundStyle(.secondary)
+                    Text(entry.title).lineLimit(1)
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
             }.disabled(!layer.editable)
         }.buttonStyle(.plain).padding(5)
-            .background(selected.contains(layer.id) ? Color.accentColor.opacity(0.18) : Color.clear,
+            .background(selected.contains(layer.id) ? Color.pink.opacity(0.15) : Color.clear,
                         in:RoundedRectangle(cornerRadius:5))
             .dropDestination(for: String.self) { values, _ in
                 guard draft == nil, box == nil, values.count == 1,
@@ -491,34 +490,65 @@ struct PageEditor: View {
             }
     }
 
-    private var properties: some View {
-        VStack(alignment:.leading,spacing:12) {
-            Text("图层  \(project.page.layers.count) / 64").font(.headline)
-            Toggle("手绘层",isOn:$project.page.showInk)
-            if mode == 4 {
-                ShapeInspector(style:$shape)
-            } else if [1,2,5,6].contains(mode) {
-                Stepper("笔宽  \(brush) px",value:$brush,in:1...15,step:2)
-                palette("画笔",$ink)
+    private var layerList: some View {
+        let entries = project.page.layerEntries(assets:project.assets,filter:layerFilter,query:layerSearch)
+        return VStack(alignment:.leading,spacing:8) {
+            HStack {
+                Text("图层  \(entries.count) / \(project.page.layers.count)").font(.headline)
+                Spacer()
+                Picker("筛选",selection:$layerFilter) {
+                    ForEach(LayerFilter.allCases,id:\.self) { filter in Text(filter.rawValue).tag(filter) }
+                }.labelsHidden().frame(width:90)
             }
-            Button("清空手绘") { confirmClear = true }
-            Divider()
-            selectionTools
-            if mode != 4, let i = index { controls(i) }
+            StudioSearch(prompt:"搜索图层、文字或素材",query:$layerSearch)
             if project.page.layers.isEmpty {
-                Text("在左侧点选素材，再拖动调整位置。").font(.caption).foregroundStyle(.secondary)
-            }
-            ScrollView {
-                VStack(spacing:1) {
-                    ForEach(Array(project.page.layers.reversed())) { layer in
-                        layerRow(layer)
+                Text("在左侧添加素材，或用上方工具绘制。").foregroundStyle(.secondary)
+            } else if entries.isEmpty {
+                Button("无匹配结果 · 清除筛选") { layerSearch = ""; layerFilter = .all }
+            } else {
+                ScrollViewReader { reader in
+                    ScrollView {
+                        LazyVStack(spacing:2) {
+                            ForEach(entries) { entry in layerRow(entry).id(entry.id) }
+                        }
+                    }.frame(height:min(188,CGFloat(entries.count)*31))
+                    .onChange(of:selection) { id in
+                        if let id { reader.scrollTo(id,anchor:.center) }
                     }
                 }
-            }.frame(height:min(145,CGFloat(project.page.layers.count)*31))
-            palette("背景",$project.page.background)
-            Divider()
+            }
+            selectionTools
+            if let i = index {
+                Divider()
+                controls(i)
+            }
+        }
+    }
+
+    @ViewBuilder private var properties: some View {
+        if section == 0 {
+            layerList
+        } else if section == 1 {
+            VStack(alignment:.leading,spacing:12) {
+                Text("画布").font(.title3.bold())
+                palette("背景",$project.page.background)
+                Divider()
+                if mode == 4 { ShapeInspector(style:$shape); Divider() }
+                Toggle("手绘层",isOn:$project.page.showInk)
+                Stepper("笔宽  \(brush) px",value:$brush,in:1...15,step:2)
+                palette("画笔",$ink)
+                Button("清空手绘") { confirmClear = true }
+            }
+        } else {
+            exportSettings
+        }
+    }
+
+    private var exportSettings: some View {
+        VStack(alignment:.leading,spacing:12) {
             fieldPanel
             Divider()
+            Text("静态页面").font(.headline)
             Toggle("UIF2 无损压缩",isOn:$compact)
             Button("导出当前页",action:export)
                 .studioAction(primary: true).disabled(busy || project.partition == 0 || (!compact && project.partition < project.singleBytes))

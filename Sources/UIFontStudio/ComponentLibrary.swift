@@ -6,14 +6,31 @@ struct ComponentLibrary: View {
     let inserted: (UUID) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
+    @State private var scope = 0
     @State private var query = ""
     @State private var error = ""
     @State private var preview: Raster?
 
+    private var matches: [Asset] {
+        project.components.reversed().filter { asset in
+            (scope == 0 || (scope == 1 ? asset.category == "我的组件" : asset.category != "我的组件")) &&
+            (query.isEmpty || asset.name.localizedCaseInsensitiveContains(query) || asset.category.contains(query))
+        }
+    }
+
+    private func insert(_ kind:ControlKind) {
+        guard project.page.layers.count < 64 else { return }
+        let layer = PageLayer(control:PanelControl(kind),display:project.display)
+        project.page.layers.append(layer)
+        inserted(layer.id)
+        dismiss()
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("组件库").font(.title2.bold())
+                Text("组件库").font(.title.bold())
+                Text("图层 \(project.page.layers.count) / 64").foregroundStyle(.secondary).monospacedDigit()
                 Spacer()
                 Button("完成") { dismiss() }.studioAction().keyboardShortcut(.cancelAction)
             }
@@ -34,6 +51,7 @@ struct ComponentLibrary: View {
                                     try project.saveComponent(named: name)
                                     name = ""
                                     query = ""
+                                    scope = 1
                                     error = ""
                                 } catch { self.error = error.localizedDescription }
                             }.studioAction(primary: true).disabled(!project.availableComponentName(name))
@@ -45,15 +63,18 @@ struct ComponentLibrary: View {
                 }
                 Spacer()
             }
-            HStack {
-                Text("交互控件").bold()
+            Text("交互控件").font(.headline)
+            HStack(spacing:12) {
                 ForEach(ControlKind.allCases,id:\.self) { kind in
-                    Button(kind.rawValue) {
-                        let layer = PageLayer(control:PanelControl(kind),display:project.display)
-                        project.page.layers.append(layer)
-                        inserted(layer.id)
-                        dismiss()
-                    }.disabled(project.page.layers.count >= 64)
+                    Button { insert(kind) } label: {
+                        VStack(spacing:6) {
+                            if let art = try? PanelControl(kind).thumbnail() {
+                                Thumb(raster:art).padding(10).frame(maxWidth:.infinity).frame(height:74)
+                                    .background(Color(red:0.07,green:0.10,blue:0.16),in:RoundedRectangle(cornerRadius:10))
+                            }
+                            Label(kind.rawValue,systemImage:"plus.circle").font(.callout)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(project.page.layers.count >= 64)
                 }
             }
             Text("在图层属性中设置跳转。交互仅用于 Mac 预览，保存为普通组件或导出页面时仅保留初始像素。")
@@ -61,15 +82,22 @@ struct ComponentLibrary: View {
             Divider()
             HStack {
                 StudioSearch(prompt: "搜索组件名称或分类", query: $query)
-                Text("图层 \(project.page.layers.count) / 64").monospacedDigit()
+                Picker("来源",selection:$scope) {
+                    Text("全部").tag(0)
+                    Text("我的组件").tag(1)
+                    Text("内置").tag(2)
+                }.labelsHidden().pickerStyle(.segmented).frame(width:210)
             }
             if project.page.layers.count >= 64 { Text("图层已满，请先删除一个图层。").foregroundStyle(.orange) }
             if !error.isEmpty { Text(error).foregroundStyle(.red) }
+            let items = matches
             ScrollView {
+                if items.isEmpty {
+                    Text("没有匹配的组件").foregroundStyle(.secondary).padding()
+                    Button("显示全部组件") { scope = 0; query = "" }
+                }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 14) {
-                    ForEach(project.components.reversed().filter {
-                        query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.category.contains(query)
-                    }) { asset in
+                    ForEach(items) { asset in
                         Button {
                             do {
                                 let id = try project.insertComponent(asset.id)
@@ -78,8 +106,7 @@ struct ComponentLibrary: View {
                             } catch { self.error = error.localizedDescription }
                         } label: {
                             VStack(spacing: 5) {
-                                Thumb(raster: asset.raster).frame(width: 120, height: 54)
-                                    .padding(6).background(Color(white: 0.14), in: RoundedRectangle(cornerRadius: 8))
+                                LibraryArt(asset:asset).frame(height:72)
                                 Text(asset.name).lineLimit(1)
                                 Text("\(asset.category) · \(asset.raster.width)×\(asset.raster.height)")
                                     .font(.caption).foregroundStyle(.secondary)
@@ -88,7 +115,7 @@ struct ComponentLibrary: View {
                     }
                 }
             }
-        }.padding(20).frame(width: 640, height: 510)
+        }.padding(20).frame(width: 680, height: 580).tint(.pink)
         .onAppear {
             do { preview = try project.page.componentImage(project.assets) }
             catch { self.error = error.localizedDescription }
