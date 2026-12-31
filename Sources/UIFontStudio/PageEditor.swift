@@ -14,6 +14,9 @@ struct PageEditor: View {
     @State private var testingBoard = false
     @State private var selectedField = 0
     @State private var guides = true
+    @State private var editFields = false
+    @State private var fieldDrag: FieldDrag?
+    private var positioning: Bool { showProperties && section == 2 && editFields }
     @State private var liveSamples = true
     @State private var samples = PreviewValues()
     private var sampling: Bool { showProperties && section == 2 && liveSamples }
@@ -82,7 +85,7 @@ struct PageEditor: View {
                     Button { undoManager?.undo() } label: { Image(systemName:"arrow.uturn.backward") }.help("撤销 ⌘Z")
                     Button { undoManager?.redo() } label: { Image(systemName:"arrow.uturn.forward") }.help("重做 ⇧⌘Z")
                     Toggle("网格",isOn:$grid).toggleStyle(.checkbox).disabled(scale < 4).help("放大到 400% 后可用")
-                    Toggle("吸附",isOn:$snapping).toggleStyle(.checkbox).disabled(mode != 0)
+                    Toggle("吸附",isOn:$snapping).toggleStyle(.checkbox).disabled(mode != 0 && !positioning)
                     Spacer()
                     Text("图层 \(page.layers.count) / 64").foregroundStyle(.secondary).monospacedDigit()
                 }.controlSize(.small).disabled(draft != nil)
@@ -157,20 +160,29 @@ struct PageEditor: View {
         }
         .sheet(isPresented:$settings) { DisplaySettings(project:$project) }
         .onChange(of:project.display) {
-            draft=nil; previous=nil; dragID=nil; box=nil
+            draft=nil; previous=nil; dragID=nil; box=nil; fieldDrag=nil
             referenceLines = CanvasGuides()
         }
         .onAppear { selection = project.page.layers.last(where: { $0.editable })?.id }
         .onChange(of:project.page.editableIDs) {
             selectedIDs = selected
         }
+        .onChange(of:positioning) { _, active in
+            if !active {
+                if fieldDrag != nil { draft = nil; fieldDrag = nil }
+                editFields = false
+            }
+        }
         .onChange(of:mode) { _, tool in
+            if positioning && tool == 0 { return }
+            editFields = false
             if tool == 4 || [1,2,5,6].contains(tool) {
                 section = 1
                 showProperties = true
             } else if tool == 0 || tool == 3 { section = 0 }
         }
         .onChange(of:project.active) {
+            fieldDrag = nil
             layerFilter = .all
             layerSearch = ""
             selection = project.page.layers.last(where: { $0.editable })?.id
@@ -277,6 +289,7 @@ struct PageEditor: View {
     }
 
     private var toolHint: String {
+        if positioning { return "拖动字段 · 右下角缩放 · 方向键微调 · ⇧ 加速" }
         switch mode {
         case 0: return "拖动选中图层 · 列表可多选"
         case 3: return "拖框选中相交的可见图层"
@@ -299,7 +312,7 @@ struct PageEditor: View {
             Thumb(raster:r).frame(width:w,height:h)
                 .overlay(alignment:.topLeading) {
                     ZStack(alignment:.topLeading) {
-                        if guides {
+                        if guides || positioning {
                             ForEach(0..<4,id:\.self) { i in
                                 let field = page.fields[i]
                                 if field.enabled {
@@ -313,6 +326,13 @@ struct PageEditor: View {
                                             }
                                         }
                                         .frame(width:CGFloat(field.width)*scale,height:CGFloat(field.height)*scale)
+                                        .overlay(alignment:.bottomTrailing) {
+                                            if positioning && selectedField == i {
+                                                let size = min(12,CGFloat(min(field.width,field.height))*scale/2)
+                                                RoundedRectangle(cornerRadius:2).fill(.orange)
+                                                    .frame(width:size,height:size)
+                                            }
+                                        }
                                         .offset(x:CGFloat(field.x)*scale,y:CGFloat(field.y)*scale)
                                 }
                             }
@@ -331,7 +351,7 @@ struct PageEditor: View {
                                 }
                             }.stroke(.white.opacity(0.24),lineWidth:0.5)
                         }
-                        if mode == 0 || mode == 3 {
+                        if !positioning && (mode == 0 || mode == 3) {
                             ForEach(page.layers.filter { $0.visible && selected.contains($0.id) }) { l in
                                 Rectangle().strokeBorder(Color.accentColor,lineWidth:1.5)
                                     .frame(width:CGFloat(l.width)*scale,height:CGFloat(l.height)*scale)
@@ -350,6 +370,13 @@ struct PageEditor: View {
                 .focused($canvasFocused)
                 .onMoveCommand(perform: nudge)
                 .gesture(DragGesture(minimumDistance:0).onChanged(update).onEnded { value in
+                    if positioning {
+                        updateField(value)
+                        if let draft, fieldDrag != nil { project.page = draft }
+                        draft = nil
+                        fieldDrag = nil
+                        return
+                    }
                     if mode == 7 {
                         guard page.layers.count < 64 else { return }
                         let a = value.startLocation, b = value.location
@@ -381,7 +408,22 @@ struct PageEditor: View {
         } else { Text("无法合成页面，请检查图层") }
     }
 
+    private func updateField(_ value: DragGesture.Value) {
+        if !canvasFocused { canvasFocused = true }
+        if fieldDrag == nil {
+            guard let hit = project.page.fieldHit(x:value.startLocation.x,y:value.startLocation.y,
+                                                  zoom:scale,selected:selectedField) else { return }
+            fieldDrag = hit
+            selectedField = hit.index
+        }
+        guard let fieldDrag else { return }
+        let dx = Int((value.translation.width/scale).rounded())
+        let dy = Int((value.translation.height/scale).rounded())
+        draft = project.page.placingField(fieldDrag,dx:dx,dy:dy,snap:snapping,guides:referenceLines)
+    }
+
     private func update(_ value: DragGesture.Value) {
+        if positioning { updateField(value); return }
         if mode == 7 { return }
         if !canvasFocused { canvasFocused = true }
         if mode == 3 {
@@ -596,7 +638,7 @@ struct PageEditor: View {
 
     private func fieldPanel(_ warnings: [String]) -> some View {
         let slot = selectedField
-        let field = project.page.fields[slot]
+        let field = page.fields[slot]
         let value = Binding<LiveField>(get:{ project.page.fields[slot] },set:{ update in
             var adjusted = update
             adjusted.x = min(adjusted.x,panel.width-adjusted.width)
@@ -622,7 +664,17 @@ struct PageEditor: View {
                 Text("内置汉字高 24 px，数字高 14 px。文字放不下时固件返回错误。")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Toggle("显示字段边界",isOn:$guides)
+            Toggle("在画布上编辑字段",isOn:$editFields)
+                .disabled(draft != nil || box != nil)
+                .onChange(of:editFields) { _, active in
+                    if active { mode = 0; canvasFocused = true }
+                }
+            if positioning {
+                Text("拖动字段框移动，拖右下角调整大小。方向键移动 1 px，按住 ⇧ 移动 10 px。")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            } else {
+                Toggle("显示字段边界",isOn:$guides)
+            }
             Toggle("画布预览样例",isOn:$liveSamples)
             if sampling && project.page.fields.contains(where: { $0.enabled }) {
                 FieldSamples(values:$samples,slot:slot,enabled:field.enabled,
@@ -863,10 +915,14 @@ struct PageEditor: View {
     }
 
     private func nudge(_ direction: MoveCommandDirection) {
-        guard canvasFocused, mode == 0, draft == nil, !selected.isEmpty else { return }
+        guard canvasFocused, mode == 0, draft == nil, positioning || !selected.isEmpty else { return }
         let step = NSEvent.modifierFlags.contains(.shift) ? 10 : 1
         let dx = direction == .left ? -step : direction == .right ? step : 0
         let dy = direction == .up ? -step : direction == .down ? step : 0
+        if positioning {
+            if let next = project.page.placingField(FieldDrag(index:selectedField),dx:dx,dy:dy) { project.page = next }
+            return
+        }
         if let next = project.page.arranged(selected, .move(dx, dy, snap:false)) { commit(next) }
     }
 
