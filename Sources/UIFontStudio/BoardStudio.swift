@@ -1,0 +1,164 @@
+#if os(macOS)
+import SwiftUI
+import UIResourceCore
+
+private extension View {
+    func boardPanel() -> some View {
+        let shape = RoundedRectangle(cornerRadius:14,style:.continuous)
+        return background(Color.primary.opacity(0.045),in:shape)
+            .overlay(shape.stroke(Color.primary.opacity(0.09)).allowsHitTesting(false))
+    }
+}
+
+struct BoardStudio: View {
+    @Binding var project: StudioProject
+    @State private var draft: StudioProject
+    @State private var session = ControlSession()
+    @State private var approved = false
+    @State private var changed = false
+    @Environment(\.dismiss) private var dismiss
+
+    init(project: Binding<StudioProject>) {
+        _project = project
+        _draft = State(initialValue:project.wrappedValue)
+    }
+
+    private func visit(_ id: UInt32) {
+        draft.selectPage(id)
+        session = ControlSession()
+    }
+
+    private func edit(_ index: Int, _ update: (inout PanelControl) -> Void) {
+        guard !draft.page.layers[index].isLocked,
+              var control = draft.page.layers[index].control else { return }
+        update(&control)
+        draft.page.layers[index].control = control
+        session = ControlSession()
+        changed = true
+    }
+
+    private func route(_ item: SmartLockKey, exclusive: Bool) -> some View {
+        let i = item.binding.slot - 1
+        let layer = draft.page.layers[i]
+        let fixed = layer.control?.boardKey
+        return VStack(alignment:.leading,spacing:7) {
+            HStack {
+                Text(item.binding.label).bold().lineLimit(1)
+                if layer.isLocked { Image(systemName:"lock.fill") }
+                Spacer()
+                Text(item.description).foregroundStyle(item.key == nil ? Color.orange : Color.pink)
+            }
+            HStack {
+                if exclusive {
+                    Text(item.key == nil ? "键盘独占" : "六位确认").frame(width:90)
+                } else {
+                    Picker("按键",selection:Binding(get:{ fixed ?? "auto" },set:{ key in
+                        edit(i) { $0.boardKey = key == "auto" ? nil : key }
+                    })) {
+                        Text("自动").tag("auto")
+                        Text("不分配").tag("")
+                        ForEach(SmartLockKey.buttons,id:\.self) { key in
+                            Text("按键 " + key).tag(key)
+                                .disabled(draft.page.layers.enumerated().contains {
+                                    $0.offset != i && $0.element.visible && $0.element.control?.boardKey == key
+                                })
+                        }
+                    }.labelsHidden().frame(width:94)
+                }
+                Image(systemName:"arrow.right").foregroundStyle(.secondary)
+                Picker("目标页",selection:Binding(get:{ item.binding.target ?? 0 },set:{ id in
+                    edit(i) { $0.target = id == 0 ? nil : id }
+                })) {
+                    Text("未连接").tag(UInt32(0))
+                    ForEach(draft.sheets) { page in Text(page.title).tag(page.id) }
+                }.labelsHidden().frame(maxWidth:.infinity)
+            }.disabled(layer.isLocked)
+            if !exclusive, let fixed, !fixed.isEmpty, item.key == nil {
+                Text("按键冲突，请重新选择").foregroundStyle(.orange)
+            }
+        }.padding(12).boardPanel()
+    }
+
+    private func routes(_ keys: [SmartLockKey]) -> some View {
+        let exclusive = keys.contains { $0.key == "keypad" }
+        return VStack(alignment:.leading,spacing:12) {
+            HStack {
+                Text("页面跳转").font(.headline)
+                Spacer()
+                Button("回到首页") { visit(draft.sheets[0].id) }
+            }
+            Picker("当前页",selection:Binding(get:{ draft.active },set:visit)) {
+                ForEach(draft.sheets) { page in Text(page.title).tag(page.id) }
+            }
+            ScrollView {
+                VStack(alignment:.leading,spacing:0) {
+                    Label(draft.title,systemImage:"rectangle.on.rectangle").bold().lineLimit(1)
+                    ForEach(keys,id:\.binding.action) { item in
+                        HStack(spacing:0) {
+                            Path { path in
+                                path.move(to:CGPoint(x:10,y:0))
+                                path.addLine(to:CGPoint(x:10,y:46))
+                                path.addLine(to:CGPoint(x:26,y:46))
+                                if item.binding.action != keys.last?.binding.action {
+                                    path.move(to:CGPoint(x:10,y:46))
+                                    path.addLine(to:CGPoint(x:10,y:92))
+                                }
+                            }.stroke(Color.secondary.opacity(0.45),lineWidth:1).frame(width:26,height:92)
+                            route(item,exclusive:exclusive)
+                        }
+                    }
+                    if keys.isEmpty { Text("此页没有可见的跳转按钮或键盘").padding(.vertical) }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            }
+            Text(exclusive ? "数字键盘独占本页。* 删除，# 确认。" : "手动绑定优先，自动分配使用剩余按键。")
+                .font(.callout).foregroundStyle(.secondary)
+        }.frame(width:342)
+    }
+
+    private func simulator(_ keys: [SmartLockKey]) -> some View {
+        VStack(spacing:10) {
+            if let result = try? draft.page.preview(draft.assets,values:PreviewValues(),session:session) {
+                Thumb(raster:result.image).frame(width:240,height:240).background(.black)
+                    .clipShape(RoundedRectangle(cornerRadius:10))
+            } else { Text("页面合成失败") }
+            Text(session.message).font(.callout).lineLimit(1)
+            LazyVGrid(columns:Array(repeating:GridItem(.fixed(72)),count:3),spacing:6) {
+                ForEach("123456789*0#".map(String.init),id:\.self) { key in
+                    let mapped = keys.contains { $0.key == key || $0.key == "keypad" }
+                    Button {
+                        if let target = session.boardPress(key,page:draft.active,mapping:keys,approved:approved) {
+                            draft.selectPage(target)
+                        }
+                    } label: {
+                        Text(key).font(.title3.monospacedDigit().bold()).frame(width:72,height:32)
+                            .foregroundStyle(mapped ? Color.pink : Color.secondary)
+                            .background(mapped ? Color.pink.opacity(0.14) : Color.primary.opacity(0.065),in:RoundedRectangle(cornerRadius:9))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+            Toggle("模拟验证通过",isOn:$approved).toggleStyle(.switch).controlSize(.small)
+        }.padding(14).frame(width:290).boardPanel()
+    }
+
+    var body: some View {
+        let keys = draft.smartLockKeys.filter { $0.binding.page == draft.active }
+        VStack(spacing:14) {
+            HStack {
+                Text("门锁模拟器").font(.title2.bold())
+                Text("CY8CMBR3116").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("应用") {
+                    draft.selectPage(project.active)
+                    project = draft
+                    dismiss()
+                }.buttonStyle(.borderedProminent).disabled(!changed)
+            }
+            HStack(spacing:20) { routes(keys); simulator(keys) }
+            Text("仅模拟单次按键和页面跳转，不记录密码，不连接设备。验证开关不会导出。")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(20).frame(width:704,height:630)
+    }
+}
+#endif

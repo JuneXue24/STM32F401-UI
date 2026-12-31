@@ -16,6 +16,7 @@ public enum ControlKind: String, Codable, CaseIterable, Sendable {
 public struct PanelControl: Codable, Sendable {
     public let kind: ControlKind
     public var target: UInt32?
+    public var boardKey: String? // nil = automatic, empty = disconnected
     public var percent = 50
     public var caption = "NEXT"
     public var accent = 9
@@ -26,6 +27,7 @@ public struct PanelControl: Codable, Sendable {
         (1..<StudioPage.colors.count).contains(accent) && (0...100).contains(percent)
             && (1...10).contains(caption.utf8.count) && caption.utf8.allSatisfy { (32...126).contains($0) }
             && !caption.allSatisfy(\.isWhitespace)
+            && (boardKey == nil || (kind == .button && (boardKey == "" || SmartLockKey.buttons.contains(boardKey ?? ""))))
             && (target == nil || kind == .button || kind == .keypad)
     }
 
@@ -129,5 +131,32 @@ extension StudioPage {
             }
         }
         return nil
+    }
+}
+
+public extension ControlSession {
+    // Simulate a debounced press. Only the count survives between presses.
+    mutating func boardPress(_ key: String, page: UInt32, mapping: [SmartLockKey], approved: Bool) -> UInt32? {
+        guard SmartLockKey.buttons.contains(key),
+              let item = mapping.first(where: { $0.binding.page == page && ($0.key == key || $0.key == "keypad") })
+        else { message = "本页未分配此键"; return nil }
+        if item.key == "keypad" {
+            if key == "#" {
+                guard count == 6 else { message = "请先输入 6 位"; return nil }
+                count = 0
+                guard item.binding.target != nil else { message = "未连接目标页"; return nil }
+                guard approved else { message = "模拟验证未通过，输入已清空"; return nil }
+            } else {
+                if key == "*" { count = max(0,count-1) }
+                else if count < 6 { count += 1 }
+                else { message = "已满 6 位，请按 # 确认"; return nil }
+                message = "已输入 \(count) / 6 位"
+                return nil
+            }
+        }
+        guard let target = item.binding.target else { message = "未连接目标页"; return nil }
+        count = 0
+        message = "已跳转 · 仅模拟"
+        return target
     }
 }

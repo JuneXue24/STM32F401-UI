@@ -10,6 +10,7 @@ struct PageEditor: View {
     let export: () -> Void
     let exportAll: () -> Void
     let runtime: () -> Void
+    @State private var testingBoard = false
     @State private var selectedField = 0
     @State private var guides = true
     @State private var deleting = false
@@ -131,6 +132,7 @@ struct PageEditor: View {
                 mode = 0
             }
         }
+        .sheet(isPresented:$testingBoard) { BoardStudio(project:$project) }
         .sheet(isPresented:$managing) {
             PageManager(project:$project)
         }
@@ -611,6 +613,7 @@ struct PageEditor: View {
             let boardKeys = project.smartLockKeys
             if panel == .smartLock {
                 Text("SmartLock · CY8CMBR3116").font(.callout.bold())
+                Button { testingBoard = true } label: { Label("按键绑定与门锁模拟",systemImage:"rectangle.connected.to.line.below") }
                 let unassigned = boardKeys.filter { $0.key == nil }.count
                 if unassigned > 0 {
                     Text("工程有 \(unassigned) 个控件未分配实体按键").foregroundStyle(.orange)
