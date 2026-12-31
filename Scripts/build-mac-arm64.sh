@@ -17,9 +17,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>UI Font Studio</string>
 <key>CFBundleDisplayName</key><string>UI 字库生成器</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.25.0</string>
-<key>CFBundleVersion</key><string>25</string>
-<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>CFBundleShortVersionString</key><string>0.26.0</string>
+<key>CFBundleVersion</key><string>26</string>
+<key>LSMinimumSystemVersion</key><string>27.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>CFBundleDocumentTypes</key><array><dict>
 <key>CFBundleTypeName</key><string>UI Font Studio 工程</string>
@@ -43,5 +43,11 @@ bash Scripts/build-icon.sh "$APP/Contents/Resources/AppIcon.icns"
 /usr/bin/codesign --force --sign - "$APP"
 /usr/bin/codesign --verify --strict "$APP"
 /usr/bin/lipo -verify_arch arm64 "$APP/Contents/MacOS/UIFontStudio"
+minimum=$(plutil -extract LSMinimumSystemVersion raw "$APP/Contents/Info.plist")
+binary_minimum=$(xcrun vtool -show-build "$APP/Contents/MacOS/UIFontStudio" | awk '$1 == "minos" {print $2}')
+if [[ "$minimum" != "27.0" || "$binary_minimum" != "$minimum" ]]; then
+    echo "最低系统版本不匹配，Info.plist 为 $minimum，Mach-O 为 $binary_minimum" >&2
+    exit 1
+fi
 /usr/bin/file "$APP/Contents/MacOS/UIFontStudio"
 echo "构建完成: $APP"

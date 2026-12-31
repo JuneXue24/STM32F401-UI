@@ -60,6 +60,7 @@ public extension StudioProject {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
         try encoder.encode(keys).write(to:folder.appendingPathComponent("keys.json"))
+        try encoder.encode(boardFlow).write(to:folder.appendingPathComponent("routes.json"))
         try Self.copyFirmware(["ui_smartlock.c","ui_smartlock.h","ui_smartlock_task.c","SmartLock.md"],to:folder)
     }
 }

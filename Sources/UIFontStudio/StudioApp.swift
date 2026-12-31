@@ -82,8 +82,8 @@ struct Studio: View {
             }
         }
         .tint(.pink)
-        .onChange(of:category) { _ in playing = false }
-        .onChange(of:project.assets.count) { _ in
+        .onChange(of:category) { playing = false }
+        .onChange(of:project.assets.count) {
             if ![ResourceLibrary.home,ResourceLibrary.all,ResourceLibrary.queue].contains(category),
                !assets.contains(where: { $0.category == category }) { category = ResourceLibrary.home }
         }
@@ -226,7 +226,7 @@ struct Studio: View {
         .onAppear {
             if !items.contains(where: { $0.id == focus }), let first = items.first { choose(first) }
         }
-        .onChange(of:items.map(\.id)) { ids in
+        .onChange(of:items.map(\.id)) { _, ids in
             if !ids.contains(focus) {
                 playing = false
                 if let first = items.first { choose(first) } else { focus = UInt32.max }
@@ -254,7 +254,7 @@ struct Studio: View {
                         ForEach(assets) { a in tile(a).frame(width:size) }
                     }.padding(.horizontal,22)
                 }.frame(height:size+48)
-                .onChange(of:focus) { id in
+                .onChange(of:focus) { _, id in
                     if assets.contains(where:{ $0.id == id }) { row.scrollTo(id,anchor:.center) }
                 }
             }

@@ -105,7 +105,7 @@ struct MovieStudio: View {
                             }.buttonStyle(.plain).id(i)
                         }
                     }
-                }.frame(height:104).onChange(of:index) { i in proxy.scrollTo(i,anchor:.center) }
+                }.frame(height:104).onChange(of:index) { _, i in proxy.scrollTo(i,anchor:.center) }
             }
         }.disabled(busy || count==0)
     }

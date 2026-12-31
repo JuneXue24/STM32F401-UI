@@ -1,6 +1,16 @@
-# STM32F401-UI · UI Font Studio v0.25.0 开发版
+# STM32F401-UI · UI Font Studio v0.26.0 开发版
 
 <img src="Assets/AppIcon.png" width="128" alt="蓝青色玻璃底的像素字母 A">
+
+## v0.26.0 全局流程与实体按键检查
+
+本版 Mac 应用与命令行工具最低系统版本均为 macOS 27.0。使用原生 Liquid Glass，保留降低透明度及增强对比度设置。旧工程的读取和 UIF2 格式不变。
+
+在 240×240 工程中打开「导出 → 按键绑定与门锁模拟 → 全局流程」。第一张页面是固件首页。点页面名进入按键模拟，修改后切回全局流程立即检查草稿。勾选「仅看问题」筛选无法从首页进入、无法按键返回首页、按键未分配或目标未连接的页面。外部事件驱动的页面可以保留，提示不会阻止导出。
+
+- 仅沿可见、有按键且有目标的控件查找路径，忽略手动选页和程序调用的回首页操作。按页面跳转次数取最短路径。六位验证和 # 确认合计一次跳转，前提是业务回调通过。
+- 导出目录 SmartLock/routes.json 包含每页的 edges、fromHome 和 toHome。路径字段缺失表示不可达，空数组表示已经在首页。普通按键 mask 是 CY8CMBR3116 的 BUTTON_STA 位值，JSON 使用十进制，界面使用十六进制。数字键盘使用多个键，没有单一 mask。
+- PageFlow 示例中，按 1 进入密码页，验证通过后进入开锁结果页，按 1 返回首页。按 2 查看电量，按 1 返回。页面跳转不操作电机。
 
 ## v0.25.0 按键绑定与门锁模拟
 
@@ -140,13 +150,13 @@ bash Scripts/check-actions-arm.sh /tmp/PageFlowKit
 
 ## v0.13.0 应用图标与 Liquid Glass
 
-macOS 26 及以上使用原生玻璃搜索栏、操作按钮和播放控制条。画布、字形位图与动画画面独立显示，避免材质影响像素预览。旧系统使用系统材质和标准按钮。打开“降低透明度”或“增强对比度”时，控制条使用不透明背景和描边。
+macOS 27 使用原生玻璃搜索栏、操作按钮和播放控制条。画布、字形位图与动画画面独立显示，避免材质影响像素预览。打开“降低透明度”或“增强对比度”时，控制条使用不透明背景和描边。
 
 在 Apple Silicon Mac 上运行 `bash Scripts/build-mac-arm64.sh`，生成带图标的 `dist/UI Font Studio.app` 并进行本机临时签名。构建时从 Assets/AppIcon.png 生成标准及 Retina 图标，并经 ImageIO 解码校验。SwiftPM 直接运行可执行文件时没有应用包图标。
 
 面向 Apple Silicon Mac 的字库与嵌入式 UI 设计工具。使用 SwiftUI 编辑页面、生成 RGB565 资源，并配套 STM32F401 的 C99 运行时和串口接收示例。
 
-使用 macOS 13 或更高版本及 Swift 5.9+，在 Xcode 打开根目录的 Package.swift。开发流程见 [AGENTS.md](AGENTS.md)，固件接入见 [屏幕配置](Docs/Displays.md) 和 [运行时](Docs/Runtime.md)。
+使用 Apple Silicon Mac、macOS 27 和 Xcode 27，在 Xcode 打开根目录的 Package.swift。开发流程见 [AGENTS.md](AGENTS.md)，固件接入见 [屏幕配置](Docs/Displays.md) 和 [运行时](Docs/Runtime.md)。
 
 在 Xcode 中选择 UIFontStudio 和 My Mac，按 ⌘R。完整本机回归请执行 bash Run.command。上一版操作手册和屏幕说明见 Docs/V0.9-README.md 与 Docs/Displays.md。
 

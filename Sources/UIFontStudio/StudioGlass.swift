@@ -11,15 +11,7 @@ private struct StudioSurface: ViewModifier {
             content.background(Color(nsColor: .windowBackgroundColor), in: shape)
                 .overlay(shape.stroke(.secondary, lineWidth: 1).allowsHitTesting(false))
         } else {
-            #if compiler(>=6.2)
-            if #available(macOS 26, *) {
-                content.glassEffect(.regular, in: shape)
-            } else {
-                content.background(.regularMaterial, in: shape)
-            }
-            #else
-            content.background(.regularMaterial, in: shape)
-            #endif
+            content.glassEffect(.regular, in: shape)
         }
     }
 }
@@ -30,8 +22,7 @@ private struct StudioAction: ViewModifier {
     let primary: Bool
 
     @ViewBuilder func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26, *), !reduceTransparency, contrast == .standard {
+        if !reduceTransparency, contrast == .standard {
             if primary {
                 content.buttonStyle(.glassProminent)
             } else {
@@ -40,9 +31,6 @@ private struct StudioAction: ViewModifier {
         } else {
             fallback(content)
         }
-        #else
-        fallback(content)
-        #endif
     }
 
     @ViewBuilder private func fallback(_ content: Content) -> some View {

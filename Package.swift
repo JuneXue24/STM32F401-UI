@@ -1,6 +1,6 @@
 // swift-tools-version: 5.9
 import PackageDescription
-let package = Package(name: "UIFontStudio", platforms: [.macOS(.v13)], products: [
+let package = Package(name: "UIFontStudio", platforms: [.macOS("27.0")], products: [
     .library(name: "UIResourceCore", targets: ["UIResourceCore"]),
     .executable(name: "UIFontStudio", targets: ["UIFontStudio"]),
     .executable(name: "uiresource", targets: ["UIResourceCLI"])

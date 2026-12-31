@@ -144,9 +144,9 @@ struct CanvasWorkspace<Content: View>: View {
                 .frame(width:geo.size.width,height:geo.size.height,alignment:.topLeading)
                 .clipped()
                 .onAppear { fit(size) }
-                .onChange(of:size) { _ in if autoFit { fit(size) } else { constrain(size) } }
-                .onChange(of:autoFit) { value in if value { fit(size) } }
-                .onChange(of:panel) { _ in autoFit = true; fit(size); pending = nil; cursor = nil }
+                .onChange(of:size) { if autoFit { fit(size) } else { constrain(size) } }
+                .onChange(of:autoFit) { _, value in if value { fit(size) } }
+                .onChange(of:panel) { autoFit = true; fit(size); pending = nil; cursor = nil }
             }
             status.font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
         }

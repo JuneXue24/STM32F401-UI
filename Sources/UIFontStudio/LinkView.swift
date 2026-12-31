@@ -80,8 +80,8 @@ struct LinkView:View {
             Spacer()
         }.padding(28).frame(minWidth:860,minHeight:620)
         .onAppear { scan() }
-        .onChange(of:path) { _ in reset() }
-        .onChange(of:baud) { _ in reset() }
+        .onChange(of:path) { reset() }
+        .onChange(of:baud) { reset() }
         .onDisappear { session?.cancel() }
         .onReceive(Timer.publish(every:2,on:.main,in:.common).autoconnect()) { _ in
             if !busy && !confirm { scan() }

@@ -14,6 +14,7 @@ struct BoardStudio: View {
     @Binding var project: StudioProject
     @State private var draft: StudioProject
     @State private var session = ControlSession()
+    @State private var overview = false
     @State private var approved = false
     @State private var changed = false
     @Environment(\.dismiss) private var dismiss
@@ -146,7 +147,11 @@ struct BoardStudio: View {
         VStack(spacing:14) {
             HStack {
                 Text("门锁模拟器").font(.title2.bold())
-                Text("CY8CMBR3116").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Spacer()
+                Picker("视图",selection:$overview) {
+                    Text("按键模拟").tag(false)
+                    Text("全局流程").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width:210)
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("应用") {
@@ -155,9 +160,16 @@ struct BoardStudio: View {
                     dismiss()
                 }.buttonStyle(.borderedProminent).disabled(!changed)
             }
-            HStack(spacing:20) { routes(keys); simulator(keys) }
-            Text("仅模拟单次按键和页面跳转，不记录密码，不连接设备。验证开关不会导出。")
-                .font(.caption).foregroundStyle(.secondary)
+            if overview {
+                BoardFlowView(pages:draft.boardFlow) { id in
+                    visit(id)
+                    overview = false
+                }
+            } else {
+                HStack(spacing:20) { routes(keys); simulator(keys) }
+                Text("仅模拟单次按键和页面跳转，不记录密码，不连接设备。验证开关不会导出。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }.padding(20).frame(width:704,height:630)
     }
 }

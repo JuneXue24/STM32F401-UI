@@ -15,7 +15,7 @@
 
 ## Mac 开发
 
-从仓库根目录打开 Package.swift，选择 UIFontStudio 和 My Mac。最低目标 macOS 13，Swift 工具链 5.9 起。新系统 API 加可用性判断，涉及新 SDK 语法时保留旧编译器路径。
+从仓库根目录打开 Package.swift，选择 UIFontStudio 和 My Mac。Mac 端以 macOS 27.0 和 Xcode 27 为基线。打包后核对 Info.plist 与 Mach-O 最低系统版本，并检查降低透明度及增强对比度下的外观。
 
 ```bash
 swift test

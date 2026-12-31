@@ -77,7 +77,7 @@ struct PageManager: View {
                             card(sheet).id(sheet.id)
                         }
                     }.padding(.vertical,4)
-                }.onChange(of:draft.active) { id in reader.scrollTo(id,anchor:.center) }
+                }.onChange(of:draft.active) { _, id in reader.scrollTo(id,anchor:.center) }
                 .onAppear { reader.scrollTo(draft.active,anchor:.center) }
             }
             HStack {

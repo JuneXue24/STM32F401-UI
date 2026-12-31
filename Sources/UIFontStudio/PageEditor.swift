@@ -147,21 +147,21 @@ struct PageEditor: View {
             }
         }
         .sheet(isPresented:$settings) { DisplaySettings(project:$project) }
-        .onChange(of:project.display) { _ in
+        .onChange(of:project.display) {
             draft=nil; previous=nil; dragID=nil; box=nil
             referenceLines = CanvasGuides()
         }
         .onAppear { selection = project.page.layers.last(where: { $0.editable })?.id }
-        .onChange(of:project.page.editableIDs) { _ in
+        .onChange(of:project.page.editableIDs) {
             selectedIDs = selected
         }
-        .onChange(of:mode) { tool in
+        .onChange(of:mode) { _, tool in
             if tool == 4 || [1,2,5,6].contains(tool) {
                 section = 1
                 showProperties = true
             } else if tool == 0 || tool == 3 { section = 0 }
         }
-        .onChange(of:project.active) { _ in
+        .onChange(of:project.active) {
             layerFilter = .all
             layerSearch = ""
             selection = project.page.layers.last(where: { $0.editable })?.id
@@ -524,7 +524,7 @@ struct PageEditor: View {
                             ForEach(entries) { entry in layerRow(entry).id(entry.id) }
                         }
                     }.frame(height:min(188,CGFloat(entries.count)*31))
-                    .onChange(of:selection) { id in
+                    .onChange(of:selection) { _, id in
                         if let id { reader.scrollTo(id,anchor:.center) }
                     }
                 }
