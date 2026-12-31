@@ -72,10 +72,15 @@ static void flush(unsigned count) {
     do { rc=ui_sl_flush(8);assert(rc==UI_PENDING||rc==UI_IDLE); }while(rc);
     assert(!cs && rows==count);
 }
+static unsigned poll(void *ctx) {
+    (void)ctx;
+    return ticks==0 ? UI_SL_CARD_ACCEPTED : 0;
+}
 int main(int argc,char **argv) {
     const unsigned masks[]={64,8,16,256,4,32,512,1,128,2048};
     ui_sl_hooks_t hooks={NULL,edit,verify,report};
-    assert(argc==2);
+    assert(argc==2 || argc==3);
+    assert(ui_sl_event(UI_SL_FINGER_MATCH)==UI_BAD);
     FILE *f=fopen(argv[1],"rb");
     assert(f && fread(bin,1,sizeof bin,f)==sizeof bin);
     fclose(f);
@@ -116,6 +121,21 @@ int main(int argc,char **argv) {
     for(unsigned i=0;i<6;i++)assert(!key(8));
     assert(!key(1024) && !edits && verified==2 && ui_sl_page()==0x03000001u);
     assert(!ui_sl_home() && ui_sl_page()==0x03000002u);
+    if(argc==3) {
+        assert(!ui_sl_event(UI_SL_FINGER_REJECTED) && ui_sl_page()==0x03000000u);
+        assert(!key(8) && edits==1);
+        assert(ui_sl_event(UI_SL_WIFI_OFFLINE)==UI_NOT_FOUND && edits==1);
+        assert(ui_sl_event(999)==UI_NOT_FOUND && edits==1);
+        assert(!ui_sl_event(UI_SL_PIN_REJECTED) && !edits && verified==2);
+        assert(!ui_sl_sample() && !ui_sl_sample() && !edits);
+        assert(!key(8) && edits==1);
+        assert(!ui_sl_event(UI_SL_FINGER_MATCH) && !edits && ui_sl_page()==0x03000001u);
+        flush(240);
+        assert(!ui_sl_event(UI_SL_VOICE_FINISHED) && ui_sl_page()==0x03000002u);
+        assert(verified==2);
+    } else {
+        assert(ui_sl_event(UI_SL_FINGER_MATCH)==UI_NOT_FOUND);
+    }
     fail_dma=1;
     assert(ui_sl_flush(1)==UI_IO && !cs);
     fail_dma=0;
@@ -123,6 +143,13 @@ int main(int argc,char **argv) {
     scans=0;raw=0;
     ui_sl_task(&hooks);
     assert(deleted==1 && errors==1 && scans==1 && !cs);
+    if(argc==3) {
+        ui_sl_event_config_t config={hooks,poll};
+        fail_dma=ticks=scans=0;
+        ui_sl_event_task(&config);
+        assert(deleted==2 && errors==2 && scans==1 && ui_sl_page()==0x03000001u);
+        puts("EventFlow: mapped, unbound, unknown, same-page clear, release and task dispatch passed");
+    }
     puts("SmartLock: Flash CRC, DMA, 12 keys, release, debounce, timeout, errors, verification and task loop passed");
     return 0;
 }

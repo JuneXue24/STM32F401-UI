@@ -24,6 +24,7 @@ public struct StudioProject: Sendable {
     }
     public private(set) var sheets = [Sheet(id:StudioPage.pageID,title:"custom_page",content:StudioPage())]
     public private(set) var active = StudioPage.pageID
+    var eventTargets: [String:UInt32] = [:]
     private var nextPage = StudioPage.pageID + 1
     public private(set) var faces: [Face] = []
     private var current: Int { sheets.firstIndex { $0.id == active } ?? 0 }
@@ -88,6 +89,7 @@ public struct StudioProject: Sendable {
         guard sheets.count > 1 else { return }
         let i = current
         let removed = sheets.remove(at:i).id
+        eventTargets = eventTargets.filter { $0.value != removed }
         for j in sheets.indices {
             for k in sheets[j].content.layers.indices where sheets[j].content.layers[k].control?.target == removed {
                 sheets[j].content.layers[k].control?.target = nil
@@ -190,6 +192,7 @@ public struct StudioProject: Sendable {
         var inkChecks: [UInt32]?
         var active, nextPage: UInt32?
         var faces: [Face]?
+        var eventTargets: [String:UInt32]?
         var movie: [MovieFrame]?
     }
 
@@ -208,11 +211,11 @@ public struct StudioProject: Sendable {
         let hasText = sheets.contains { $0.content.layers.contains { $0.text != nil } }
         let controls = sheets.contains { $0.content.layers.contains { $0.control != nil } }
         let customKeys = sheets.contains { $0.content.layers.contains { $0.control?.boardKey != nil } }
-        let archive = Archive(version:customKeys ? 10 : controls ? 9 : hasText ? 8 : hasShapes ? 7 : display != .smartLock ? 6 : (live ? 5 : (movie.isEmpty ? 3 : 4)), selected:selected.sorted(), format:format, baseHex:baseHex,
+        let archive = Archive(version:!eventTargets.isEmpty ? 11 : customKeys ? 10 : controls ? 9 : hasText ? 8 : hasShapes ? 7 : display != .smartLock ? 6 : (live ? 5 : (movie.isEmpty ? 3 : 4)), selected:selected.sorted(), format:format, baseHex:baseHex,
                               fontName:fontName, chars:chars, glyphSize:glyphSize,
                               imageSize:imageSize, records:records, page:nil, inkCRC:nil, sheets:sheets,
                               inkChecks:sheets.map { Pack.crc32($0.content.ink) },
-                              active:active, nextPage:nextPage, faces:faces, movie:movie.isEmpty ? nil : movie)
+                              active:active, nextPage:nextPage, faces:faces, eventTargets:eventTargets.isEmpty ? nil : eventTargets, movie:movie.isEmpty ? nil : movie)
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         return try encoder.encode(archive)
@@ -221,7 +224,7 @@ public struct StudioProject: Sendable {
     public init(data: Data) throws {
         self.init()
         let archive = try PropertyListDecoder().decode(Archive.self, from:data)
-        guard (1...10).contains(archive.version) else { throw ProjectError.version }
+        guard (1...11).contains(archive.version) else { throw ProjectError.version }
         guard (8...64).contains(archive.glyphSize), (16...480).contains(archive.imageSize),
               archive.format == "自动" || PixelFormat.allCases.contains(where: { $0.label == archive.format })
         else { throw ProjectError.invalid }
@@ -265,6 +268,13 @@ public struct StudioProject: Sendable {
             sheets = list
             active = cursor
             nextPage = next
+        }
+        if let targets = archive.eventTargets {
+            let names = Set(BoardEvent.allCases.map(\.symbol))
+            let ids = Set(sheets.map(\.id))
+            guard archive.version >= 11, targets.allSatisfy({ names.contains($0.key) && ids.contains($0.value) })
+            else { throw ProjectError.invalid }
+            eventTargets = targets
         }
         if archive.version == 4 || (archive.version >= 5 && archive.movie != nil) {
             guard let frames = archive.movie else { throw ProjectError.invalid }

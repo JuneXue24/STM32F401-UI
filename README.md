@@ -1,6 +1,19 @@
-# STM32F401-UI · UI Font Studio v0.26.0 开发版
+# STM32F401-UI · UI Font Studio v0.27.0 开发版
 
 <img src="Assets/AppIcon.png" width="128" alt="蓝青色玻璃底的像素字母 A">
+
+## v0.27.0 门锁业务事件
+
+打开 Examples/EventFlow.uifstudio，在「导出 → 按键绑定与门锁模拟 → 业务事件」为指纹、刷卡、密码、Wi-Fi 和语音的十种状态指定目标页。每项可独立取消绑定。点播放按钮试走页面，再点「在此页继续按键模拟」。点「应用」保存整组改动，保留原编辑页。事件为全局通知，按键流程图仍仅统计实体按键。
+
+- 示例中指纹匹配、卡片通过和密码通过显示结果页，拒绝时进入密码页，语音结束回首页。网络和语音开始留空。示例没有接入真实设备或执行开锁操作。
+- 保存有事件绑定的工程会写入 v11，旧版应用无法打开。删除页面会清除指向该页的事件。清空全部绑定后保存将使用其余功能需要的最低格式，v1～v10 工程仍可读取。切换其他屏幕尺寸会保留配置，仅 240×240 启用 SmartLock 导出。
+- SmartLock 目录新增 events.json、ui_sl_events.h 和 ui_sl_events.inc。更改绑定后重新编译 C 代码，无需因绑定变化重写资源 BIN。裸机与 FreeRTOS 接入见 [SmartLock.md](Ports/SmartLock/SmartLock.md)。UI 只接收业务结果，控制权限和凭据仍由门锁业务层管理。
+
+```bash
+swift run uiresource runtime Examples/EventFlow.uifstudio /tmp/EventFlowKit
+bash Scripts/check-smartlock.sh /tmp/EventFlowKit events
+```
 
 ## v0.26.0 全局流程与实体按键检查
 

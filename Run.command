@@ -50,6 +50,9 @@ xcrun clang -std=c99 -Wall -Wextra -Werror -I"$tmp/wide" "$tmp/wide/ui_runtime.c
 xcrun swift run -c release uiresource runtime Examples/PageFlow.uifstudio "$tmp/flow"
 bash Scripts/check-actions.sh "$tmp/flow"
 bash Scripts/check-smartlock.sh "$tmp/flow"
+xcrun swift run -c release uiresource runtime Examples/EventFlow.uifstudio "$tmp/events"
+cmp "$tmp/flow/ui_assets.bin" "$tmp/events/ui_assets.bin"
+bash Scripts/check-smartlock.sh "$tmp/events" events
 xcrun clang -std=c99 -Wall -Wextra -Werror -I"$tmp/kit" -c "$tmp/kit/ui_actions.c" -o "$tmp/empty-actions.o"
 bash Scripts/build-mac-arm64.sh
 open "dist/UI Font Studio.app"

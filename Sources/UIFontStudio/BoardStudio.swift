@@ -14,7 +14,7 @@ struct BoardStudio: View {
     @Binding var project: StudioProject
     @State private var draft: StudioProject
     @State private var session = ControlSession()
-    @State private var overview = false
+    @State private var tab = 0
     @State private var approved = false
     @State private var changed = false
     @Environment(\.dismiss) private var dismiss
@@ -148,10 +148,11 @@ struct BoardStudio: View {
             HStack {
                 Text("门锁模拟器").font(.title2.bold())
                 Spacer()
-                Picker("视图",selection:$overview) {
-                    Text("按键模拟").tag(false)
-                    Text("全局流程").tag(true)
-                }.labelsHidden().pickerStyle(.segmented).frame(width:210)
+                Picker("视图",selection:$tab) {
+                    Text("按键模拟").tag(0)
+                    Text("全局流程").tag(1)
+                    Text("业务事件").tag(2)
+                }.labelsHidden().pickerStyle(.segmented).frame(width:280)
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("应用") {
@@ -160,10 +161,12 @@ struct BoardStudio: View {
                     dismiss()
                 }.buttonStyle(.borderedProminent).disabled(!changed)
             }
-            if overview {
+            if tab == 2 {
+                BoardEventsView(draft:$draft,session:$session,changed:$changed) { tab = 0 }
+            } else if tab == 1 {
                 BoardFlowView(pages:draft.boardFlow) { id in
                     visit(id)
-                    overview = false
+                    tab = 0
                 }
             } else {
                 HStack(spacing:20) { routes(keys); simulator(keys) }

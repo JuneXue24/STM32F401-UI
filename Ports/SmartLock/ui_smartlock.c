@@ -27,6 +27,7 @@ extern uint8_t TouchKey_ReadData(uint8_t,uint8_t,uint8_t *);
 
 typedef struct { uint32_t page; uint16_t action; char key; } sl_map_t;
 #include "ui_smartlock_map.inc"
+#include "ui_sl_events.inc"
 
 static ui_rt_t display;
 static ui_actions_t flow;
@@ -78,6 +79,21 @@ int ui_sl_init(const ui_sl_hooks_t *config) {
 }
 uint32_t ui_sl_page(void) { return ready ? flow.page : 0; }
 int ui_sl_flush(unsigned rows) { return ready ? ui_rt_flush(&display,rows) : UI_BAD; }
+int ui_sl_event(unsigned event) {
+    uint32_t target;
+    int rc;
+    if(!ready)return UI_BAD;
+    target=sl_event_target(event);
+    if(!target)return UI_NOT_FOUND;
+    rc=ui_rt_show(&display,target);
+    if(rc)return rc;
+    flow.page=target;
+    flow.entered=0;
+    armed=stable=0;
+    reset_entry();
+    return UI_OK;
+}
+
 int ui_sl_home(void) {
     if(!ready)return UI_BAD;
     armed=stable=0;

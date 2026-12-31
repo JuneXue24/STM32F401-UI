@@ -9,4 +9,8 @@ for file in Ports/SmartLock/*; do
 done
 "${CC:-cc}" -std=c99 -Wall -Wextra -Werror -O2 -IScripts/smartlock-mock -I"$kit" -I"$kit/SmartLock" \
     "$kit"/ui_{pack,runtime,pages,actions}.c "$kit"/SmartLock/ui_smartlock{,_task}.c Scripts/smartlock-mock/test.c -o "$tmp/test"
-"$tmp/test" "$kit/ui_assets.bin"
+if [[ "${2:-}" == events ]]; then
+    "$tmp/test" "$kit/ui_assets.bin" events
+else
+    "$tmp/test" "$kit/ui_assets.bin"
+fi
