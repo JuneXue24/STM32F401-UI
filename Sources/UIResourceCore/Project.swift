@@ -45,8 +45,32 @@ public struct StudioProject: Sendable {
     public mutating func selectPage(_ id:UInt32) {
         if sheets.contains(where:{ $0.id == id }) { active = id }
     }
+    public var canCreatePage: Bool { sheets.count < 32 && nextPage < 0x04000000 }
+
+    /// Position is the destination's index before removing the source.
+    @discardableResult
+    public mutating func movePage(_ id: UInt32, onto destination: UInt32) -> Bool {
+        guard id != destination, let from = sheets.firstIndex(where:{ $0.id == id }),
+              let to = sheets.firstIndex(where:{ $0.id == destination }) else { return false }
+        let item = sheets.remove(at:from)
+        sheets.insert(item,at:to)
+        return true
+    }
+
+    @discardableResult
+    public mutating func setRoute(_ route: PageRoute, to target: UInt32?) -> Bool {
+        guard target == nil || sheets.contains(where:{ $0.id == target }),
+              let i = sheets.firstIndex(where:{ $0.id == route.source }),
+              let j = sheets[i].content.layers.firstIndex(where:{ $0.id == route.layer.id }),
+              !sheets[i].content.layers[j].isLocked,
+              let kind = sheets[i].content.layers[j].control?.kind,
+              kind == .keypad || kind == .button else { return false }
+        sheets[i].content.layers[j].control?.target = target
+        return true
+    }
+
     public mutating func newPage(copy:Bool = false) {
-        guard sheets.count < 32, nextPage < 0x04000000 else { return }
+        guard canCreatePage else { return }
         let content = copy ? page : StudioPage(display:display)
         let name = copy ? String(title.prefix(54)) + " 副本" : "页面 \(nextPage - StudioPage.pageID + 1)"
         sheets.append(Sheet(id:nextPage,title:name,content:content))

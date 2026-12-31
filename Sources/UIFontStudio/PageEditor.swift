@@ -41,6 +41,7 @@ struct PageEditor: View {
     @State private var referenceLines = CanvasGuides()
     @State private var brush = 1
     @State private var ink = 9
+    @State private var managing = false
     @State private var componentsOpen = false
     @State private var search = ""
     @Environment(\.undoManager) private var undoManager
@@ -80,7 +81,7 @@ struct PageEditor: View {
                 }.controlSize(.small).disabled(draft != nil)
                 CanvasWorkspace(panel: panel, camera: $camera, guides: $referenceLines,
                                 metrics: dragMetrics, snapping: snapping,
-                                busy: textRequest != nil || draft != nil || box != nil || previewing || settings || componentsOpen,
+                                busy: managing || textRequest != nil || draft != nil || box != nil || previewing || settings || componentsOpen,
                                 content: artboard)
                 HStack {
                     Text(panel.label + "  ·  RGB565").monospacedDigit()
@@ -114,6 +115,8 @@ struct PageEditor: View {
                 Text(project.title).font(.headline).lineLimit(1).frame(maxWidth:220)
             }
             ToolbarItemGroup(placement:.primaryAction) {
+                Button { managing = true } label: { Label("页面管理",systemImage:"rectangle.stack") }
+                    .keyboardShortcut("g",modifiers:[.command,.shift]).help("页面管理")
                 Button { componentsOpen = true } label: { Label("组件库",systemImage:"square.grid.2x2") }
                 Button { previewing = true } label: { Label("翻页预览",systemImage:"play.fill") }
                     .keyboardShortcut("p",modifiers:[.command,.shift]).help("翻页预览")
@@ -127,6 +130,9 @@ struct PageEditor: View {
                 selectedIDs = [id]
                 mode = 0
             }
+        }
+        .sheet(isPresented:$managing) {
+            PageManager(project:$project)
         }
         .sheet(isPresented:$previewing) {
             ScenePreview(project:project,position:project.sheets.firstIndex { $0.id == project.active } ?? 0)
@@ -181,17 +187,21 @@ struct PageEditor: View {
 
     private var pageControls: some View {
         VStack(alignment:.leading,spacing:8) {
-            Text("页面  \(project.sheets.count) / 32").font(.headline)
+            HStack {
+                Text("页面  \(project.sheets.count) / 32").font(.headline)
+                Spacer()
+                Button("管理") { managing = true }.buttonStyle(.link)
+            }
             Picker("当前页面",selection:Binding(get:{project.active},set:{project.selectPage($0)})) {
-                ForEach(project.sheets) { sheet in
-                    Text("\(sheet.id - StudioPage.pageID + 1) · \(sheet.title)").tag(sheet.id)
+                ForEach(Array(project.sheets.enumerated()),id:\.element.id) { index,sheet in
+                    Text("\(index+1) · \(sheet.title)").tag(sheet.id)
                 }
             }.labelsHidden()
             TextField("页面名称",text:$project.title)
             Text(String(format:"ID  0x%08X",project.active)).font(.caption.monospaced())
             HStack {
-                Button("新建") { project.newPage() }.disabled(project.sheets.count >= 32)
-                Button("复制") { project.newPage(copy:true) }.disabled(project.sheets.count >= 32)
+                Button("新建") { project.newPage() }.disabled(!project.canCreatePage)
+                Button("复制") { project.newPage(copy:true) }.disabled(!project.canCreatePage)
                 Button(role:.destructive) { deleting = true } label: { Image(systemName:"trash") }
                     .disabled(project.sheets.count == 1)
                     .confirmationDialog("删除当前页面？",isPresented:$deleting) {
