@@ -134,6 +134,7 @@ public extension PageLayer {
 
     func pixels(_ assets: [Asset]) throws -> Raster {
         guard (1...320).contains(width), (1...320).contains(height) else { throw ProjectError.invalid }
+        if let text { return try text.layout(assets,width:width,height:height).image }
         if let shape {
             guard shape.valid else { throw ProjectError.invalid }
             return shape.render(width:width,height:height)

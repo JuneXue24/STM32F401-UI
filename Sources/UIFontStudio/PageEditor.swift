@@ -28,6 +28,7 @@ struct PageEditor: View {
     }
     @State private var draft: StudioPage?
     @State private var previous: CGPoint?
+    @State private var textRequest: PageLayer?
     @State private var mode = 0
     @State private var shape = UIResourceCore.ShapeStyle(.rounded)
     @State private var sampled = false
@@ -70,6 +71,7 @@ struct PageEditor: View {
                         Text("油漆桶").tag(5)
                         Text("吸管").tag(6)
                         Text("图形").tag(4)
+                        Text("文字").tag(7)
                     }.labelsHidden().frame(width:94)
                     Menu(mode == 4 ? shape.kind.rawValue : "绘制图形") {
                         ForEach(ShapeKind.allCases, id: \.self) { kind in
@@ -94,7 +96,7 @@ struct PageEditor: View {
                 }.controlSize(.small).disabled(draft != nil)
                 CanvasWorkspace(panel: panel, camera: $camera, guides: $referenceLines,
                                 metrics: dragMetrics, snapping: snapping,
-                                busy: draft != nil || box != nil || previewing || settings || componentsOpen,
+                                busy: textRequest != nil || draft != nil || box != nil || previewing || settings || componentsOpen,
                                 content: artboard)
                 HStack {
                     Text(panel.label + "  ·  RGB565").monospacedDigit()
@@ -106,6 +108,13 @@ struct PageEditor: View {
             ScrollView { properties.padding() }.frame(width:264)
         }
         .frame(minWidth:960,minHeight:660)
+        .sheet(item:$textRequest) { layer in
+            TextComposer(project:project,layer:layer) { updated,id in
+                project = updated
+                selectedIDs = [id]
+                mode = 0
+            }
+        }
         .sheet(isPresented:$previewing) {
             ScenePreview(project:project,position:project.sheets.firstIndex { $0.id == project.active } ?? 0)
         }
@@ -228,6 +237,7 @@ struct PageEditor: View {
         switch mode {
         case 0: return "拖动选中图层 · 列表可多选"
         case 3: return "拖框选中相交的可见图层"
+        case 7: return project.page.layers.count >= 64 ? "图层已满" : "单击输入文字，或拖出文本框"
         case 4: return project.page.layers.count >= 64 ? "图层已满，请先删除图层" : "拖动创建" + shape.kind.rawValue
         case 5: return "仅填充手绘层的连通区域"
         case 6: return "取合成画面最接近的调色板颜色"
@@ -291,6 +301,17 @@ struct PageEditor: View {
                 .focused($canvasFocused)
                 .onMoveCommand(perform: nudge)
                 .gesture(DragGesture(minimumDistance:0).onChanged(update).onEnded { value in
+                    if mode == 7 {
+                        guard page.layers.count < 64 else { return }
+                        let a = value.startLocation, b = value.location
+                        let drag = abs(a.x-b.x) >= 4*scale && abs(a.y-b.y) >= 4*scale
+                        let x = max(0,min(panel.width-1,Int((drag ? min(a.x,b.x) : a.x)/scale)))
+                        let y = max(0,min(panel.height-1,Int((drag ? min(a.y,b.y) : a.y)/scale)))
+                        let w = drag ? Int(abs(a.x-b.x)/scale)+1 : panel.width
+                        let h = drag ? Int(abs(a.y-b.y)/scale)+1 : 24
+                        textRequest = PageLayer(text:LayerText(""),x:x,y:y,width:min(panel.width-x,w),height:min(panel.height-y,h))
+                        return
+                    }
                     update(value)
                     if let box {
                         selectedIDs = project.page.layersInBox(x1:box.minX/scale, y1:box.minY/scale, x2:box.maxX/scale, y2:box.maxY/scale)
@@ -312,6 +333,7 @@ struct PageEditor: View {
     }
 
     private func update(_ value: DragGesture.Value) {
+        if mode == 7 { return }
         if !canvasFocused { canvasFocused = true }
         if mode == 3 {
             box = CGRect(origin:value.startLocation,size:value.translation).standardized
@@ -387,7 +409,7 @@ struct PageEditor: View {
     }
 
     private func layerRow(_ layer: PageLayer) -> some View {
-        let name = layer.label ?? layer.shape?.kind.rawValue ?? project.assets.first { $0.id == layer.source }?.name ?? "缺少素材"
+        let name = layer.label ?? layer.text?.content ?? layer.shape?.kind.rawValue ?? project.assets.first { $0.id == layer.source }?.name ?? "缺少素材"
         return HStack(spacing: 6) {
             if layer.editable && layer.groupID == nil {
                 Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
@@ -612,6 +634,7 @@ struct PageEditor: View {
                     }
                 }
             }
+            if l.text != nil { Button("编辑文字…") { textRequest = l } }
             if let current = l.shape {
                 ShapeInspector(style: Binding(get: { binding.wrappedValue.shape ?? current }, set: { value in
                     var layer = binding.wrappedValue

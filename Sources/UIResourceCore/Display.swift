@@ -40,6 +40,10 @@ public extension StudioPage {
         result.showInk = showInk
         result.layers = layers.map { source in
             var item = source
+            if source.text != nil && source.text?.originalWidth == nil {
+                item.text?.originalWidth = source.width
+                item.text?.originalHeight = source.height
+            }
             item.width = max(1,scale(source.width))
             item.height = max(1,scale(source.height))
             item.move(toX:dx+scale(source.x),y:dy+scale(source.y),display:target)

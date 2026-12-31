@@ -169,7 +169,8 @@ public struct StudioProject: Sendable {
         if !movie.isEmpty { try AnimationCompiler.validate(movie) }
         let live = sheets.contains { $0.content.fields.contains { $0.enabled } }
         let hasShapes = sheets.contains { $0.content.layers.contains { $0.shape != nil } }
-        let archive = Archive(version:hasShapes ? 7 : display != .smartLock ? 6 : (live ? 5 : (movie.isEmpty ? 3 : 4)), selected:selected.sorted(), format:format, baseHex:baseHex,
+        let hasText = sheets.contains { $0.content.layers.contains { $0.text != nil } }
+        let archive = Archive(version:hasText ? 8 : hasShapes ? 7 : display != .smartLock ? 6 : (live ? 5 : (movie.isEmpty ? 3 : 4)), selected:selected.sorted(), format:format, baseHex:baseHex,
                               fontName:fontName, chars:chars, glyphSize:glyphSize,
                               imageSize:imageSize, records:records, page:nil, inkCRC:nil, sheets:sheets,
                               inkChecks:sheets.map { Pack.crc32($0.content.ink) },
@@ -182,7 +183,7 @@ public struct StudioProject: Sendable {
     public init(data: Data) throws {
         self.init()
         let archive = try PropertyListDecoder().decode(Archive.self, from:data)
-        guard (1...7).contains(archive.version) else { throw ProjectError.version }
+        guard (1...8).contains(archive.version) else { throw ProjectError.version }
         guard (8...64).contains(archive.glyphSize), (16...480).contains(archive.imageSize),
               archive.format == "自动" || PixelFormat.allCases.contains(where: { $0.label == archive.format })
         else { throw ProjectError.invalid }
@@ -201,7 +202,7 @@ public struct StudioProject: Sendable {
                           raster:raster, advance:r.advance))
         }
         if archive.version == 2 {
-            guard let saved = archive.page, archive.inkCRC == Pack.crc32(saved.ink)
+            guard let saved = archive.page, !saved.layers.contains(where: { $0.text != nil }), archive.inkCRC == Pack.crc32(saved.ink)
             else { throw ProjectError.invalid }
             try saved.validate(assets:assets)
             page = saved
@@ -215,6 +216,7 @@ public struct StudioProject: Sendable {
             for (sheet,check) in zip(list,checks) {
                 guard sheet.id >= StudioPage.pageID, sheet.id < next, sheet.title.count <= 64,
                       check == Pack.crc32(sheet.content.ink) else { throw ProjectError.invalid }
+                guard archive.version >= 8 || !sheet.content.layers.contains(where: { $0.text != nil }) else { throw ProjectError.invalid }
                 guard archive.version >= 7 || !sheet.content.layers.contains(where: { $0.shape != nil }) else { throw ProjectError.invalid }
                 try sheet.content.validate(assets:assets)
             }

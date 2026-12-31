@@ -203,6 +203,12 @@ struct Studio: View {
             if let a=current {Text(a.name).font(.headline);Thumb(raster:playing ? (project.assets.first { $0.id == 0x40000+UInt32(animationIndex) }?.raster ?? a.raster) : a.raster).frame(width:240,height:240).frame(maxWidth:.infinity).background(.black).clipShape(RoundedRectangle(cornerRadius:12));HStack{Text(String(format:"ID 0x%08X",a.id));Spacer();Text("\(a.raster.width)×\(a.raster.height)")}.font(.caption.monospaced());HStack{Button("PNG 导出"){exportPNG(a)};if a.kind == .animation {Button(playing ? "停止":"播放动画"){playing.toggle();animationIndex=0}}};if a.kind == .icon || a.kind == .component {Stepper("新尺寸 \(newSize) px",value:$newSize,in:8...240);Button("生成等比缩放副本"){let h=max(1,Int(Double(newSize)*Double(a.raster.height)/Double(a.raster.width)));guard h<=1024 else{status="高度超过 1024";return};add(a.name+"_\(newSize)","自定义资源",a.kind,a.raster.resized(newSize,h))}}};Divider();glyphPanel;Divider();exportPanel;exportActions}.padding()}.navigationSplitViewColumnWidth(min:290,ideal:340,max:430)
     }
     @ViewBuilder private var glyphPanel: some View {
+        Button("仅选中所有页面的文本层字形") {
+            let ids = project.textGlyphIDs
+            guard !ids.isEmpty else { status = "工程中还没有文本层"; return }
+            project.selected = ids
+            status = "已选中 \(ids.count) 个去重字形，未包含动态字段"
+        }
         Text("自定义字形").font(.headline);TextField("PostScript 字体名（留空：系统字体预览）",text:$project.fontName);TextEditor(text:$project.chars).frame(height:65).border(Color.secondary.opacity(0.3));Stepper("字号 \(project.glyphSize) px",value:$project.glyphSize,in:8...64);Button("生成 Unicode 字形"){makeGlyphs()};Text("自动格式下，新字形使用 A8。导出前请确认所选字体允许设备字库再分发。每次最多 2048 个 Unicode 标量。系统字体仅用于预览/有授权的导出。 ").font(.caption).foregroundStyle(.secondary)
     }
     private var exportPanel: some View {

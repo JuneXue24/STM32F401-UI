@@ -4,6 +4,16 @@ public struct PageLayer: Codable, Identifiable, Sendable {
     public var id = UUID()
     public let source: UInt32
     public var x, y, width, height: Int
+    public var text: LayerText?
+    public init(text: LayerText, x: Int, y: Int, width: Int, height: Int) {
+        source = UInt32.max-1
+        self.text = text
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        tint = 1
+    }
     public var shape: ShapeStyle?
     init(shape: ShapeStyle, x: Int, y: Int, width: Int, height: Int) {
         self.source = UInt32.max
@@ -72,7 +82,12 @@ public struct StudioPage: Codable, Sendable {
               ink.count == display.width*display.height, ink.allSatisfy({ Int($0) < Self.colors.count })
         else { throw ProjectError.invalid }
         for l in layers {
-            let validSource = l.shape.map { $0.valid && l.source == UInt32.max && l.tint == 0 } ?? ids.contains(l.source)
+            let validSource: Bool
+            if let text = l.text {
+                validSource = l.shape == nil && l.source == UInt32.max-1 && text.valid && text.ids.isSubset(of:ids)
+            } else {
+                validSource = l.shape.map { $0.valid && l.source == UInt32.max && l.tint == 0 } ?? ids.contains(l.source)
+            }
             guard validSource, (1...display.width).contains(l.width), (1...display.height).contains(l.height),
                   (1-l.width..<display.width).contains(l.x), (1-l.height..<display.height).contains(l.y),
                   Self.colors.indices.contains(l.tint) else { throw ProjectError.invalid }
