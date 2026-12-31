@@ -14,6 +14,9 @@ struct PageEditor: View {
     @State private var testingBoard = false
     @State private var selectedField = 0
     @State private var guides = true
+    @State private var liveSamples = true
+    @State private var samples = PreviewValues()
+    private var sampling: Bool { showProperties && section == 2 && liveSamples }
     @State private var deleting = false
     let png: () -> Void
     let busy: Bool
@@ -67,6 +70,7 @@ struct PageEditor: View {
     }
 
     var body: some View {
+        let rendered = try? page.preview(project.assets, values:sampling ? samples : nil, checkContrast:sampling)
         HStack(spacing:0) {
             if showSources {
                 sources.frame(width:204).background(.bar)
@@ -85,7 +89,7 @@ struct PageEditor: View {
                 CanvasWorkspace(panel: panel, camera: $camera, guides: $referenceLines,
                                 metrics: dragMetrics, snapping: snapping,
                                 busy: showingTheme || managing || textRequest != nil || draft != nil || box != nil || previewing || settings || componentsOpen,
-                                content: artboard)
+                                content: artboard(rendered?.image))
                 HStack {
                     Text(panel.label + "  ·  RGB565").monospacedDigit()
                     Spacer()
@@ -101,7 +105,7 @@ struct PageEditor: View {
                         Text("导出").tag(2)
                     }.pickerStyle(.segmented).labelsHidden().padding(12)
                     Divider()
-                    ScrollView { properties.padding(12) }.id(section)
+                    ScrollView { properties(rendered?.warnings ?? ["画布渲染失败"]).padding(12) }.id(section)
                 }.frame(width:286).background(Color(nsColor:.windowBackgroundColor))
             }
         }
@@ -289,52 +293,58 @@ struct PageEditor: View {
         return DragMetrics(original:project.page,current:draft,ids:selected,guides:referenceLines)
     }
 
-    @ViewBuilder private var artboard: some View {
-        if let r = try? page.render(project.assets) {
+    @ViewBuilder private func artboard(_ raster: Raster?) -> some View {
+        if let r = raster {
             let w = scale*CGFloat(panel.width), h = scale*CGFloat(panel.height)
             Thumb(raster:r).frame(width:w,height:h)
                 .overlay(alignment:.topLeading) {
-                    if guides {
-                        ForEach(0..<4,id:\.self) { i in
-                            let field = page.fields[i]
-                            if field.enabled {
-                                Rectangle()
-                                    .strokeBorder(i == selectedField ? Color.orange : Color.cyan,
-                                                  style:StrokeStyle(lineWidth:1.5,dash:[4,3]))
-                                    .overlay(Text(LiveField.titles[i]).font(.caption2).foregroundStyle(.white)
-                                        .background(.black.opacity(0.65)))
-                                    .frame(width:CGFloat(field.width)*scale,height:CGFloat(field.height)*scale)
-                                    .offset(x:CGFloat(field.x)*scale,y:CGFloat(field.y)*scale)
+                    ZStack(alignment:.topLeading) {
+                        if guides {
+                            ForEach(0..<4,id:\.self) { i in
+                                let field = page.fields[i]
+                                if field.enabled {
+                                    Rectangle()
+                                        .strokeBorder(i == selectedField ? Color.orange : Color.cyan,
+                                                      style:StrokeStyle(lineWidth:1.5,dash:[4,3]))
+                                        .overlay {
+                                            if !sampling {
+                                                Text(LiveField.titles[i]).font(.caption2).foregroundStyle(.white)
+                                                    .background(.black.opacity(0.65))
+                                            }
+                                        }
+                                        .frame(width:CGFloat(field.width)*scale,height:CGFloat(field.height)*scale)
+                                        .offset(x:CGFloat(field.x)*scale,y:CGFloat(field.y)*scale)
+                                }
                             }
                         }
-                    }
-                    if grid && scale >= 4 {
-                        Path { p in
-                            for i in 1..<panel.width {
-                                let v = CGFloat(i)*scale
-                                p.move(to:CGPoint(x:v,y:0))
-                                p.addLine(to:CGPoint(x:v,y:h))
-                            }
-                            for i in 1..<panel.height {
-                                let v = CGFloat(i)*scale
-                                p.move(to:CGPoint(x:0,y:v))
-                                p.addLine(to:CGPoint(x:w,y:v))
-                            }
-                        }.stroke(.white.opacity(0.24),lineWidth:0.5)
-                    }
-                    if mode == 0 || mode == 3 {
-                        ForEach(page.layers.filter { $0.visible && selected.contains($0.id) }) { l in
-                            Rectangle().strokeBorder(Color.accentColor,lineWidth:1.5)
-                                .frame(width:CGFloat(l.width)*scale,height:CGFloat(l.height)*scale)
-                                .offset(x:CGFloat(l.x)*scale,y:CGFloat(l.y)*scale)
+                        if grid && scale >= 4 {
+                            Path { p in
+                                for i in 1..<panel.width {
+                                    let v = CGFloat(i)*scale
+                                    p.move(to:CGPoint(x:v,y:0))
+                                    p.addLine(to:CGPoint(x:v,y:h))
+                                }
+                                for i in 1..<panel.height {
+                                    let v = CGFloat(i)*scale
+                                    p.move(to:CGPoint(x:0,y:v))
+                                    p.addLine(to:CGPoint(x:w,y:v))
+                                }
+                            }.stroke(.white.opacity(0.24),lineWidth:0.5)
                         }
-                    }
-                    if let box {
-                        Rectangle().fill(Color.accentColor.opacity(0.16))
-                            .overlay(Rectangle().strokeBorder(Color.accentColor,style:StrokeStyle(dash:[5,3])))
-                            .frame(width:box.width,height:box.height)
-                            .offset(x:box.minX,y:box.minY)
-                    }
+                        if mode == 0 || mode == 3 {
+                            ForEach(page.layers.filter { $0.visible && selected.contains($0.id) }) { l in
+                                Rectangle().strokeBorder(Color.accentColor,lineWidth:1.5)
+                                    .frame(width:CGFloat(l.width)*scale,height:CGFloat(l.height)*scale)
+                                    .offset(x:CGFloat(l.x)*scale,y:CGFloat(l.y)*scale)
+                            }
+                        }
+                        if let box {
+                            Rectangle().fill(Color.accentColor.opacity(0.16))
+                                .overlay(Rectangle().strokeBorder(Color.accentColor,style:StrokeStyle(dash:[5,3])))
+                                .frame(width:box.width,height:box.height)
+                                .offset(x:box.minX,y:box.minY)
+                        }
+                    }.frame(width:w,height:h,alignment:.topLeading)
                 }.clipped().contentShape(Rectangle())
                 .focusable()
                 .focused($canvasFocused)
@@ -543,7 +553,7 @@ struct PageEditor: View {
         }
     }
 
-    @ViewBuilder private var properties: some View {
+    @ViewBuilder private func properties(_ warnings: [String]) -> some View {
         if section == 0 {
             layerList
         } else if section == 1 {
@@ -559,13 +569,13 @@ struct PageEditor: View {
                 Button("清空手绘") { confirmClear = true }
             }
         } else {
-            exportSettings
+            exportSettings(warnings)
         }
     }
 
-    private var exportSettings: some View {
+    private func exportSettings(_ warnings: [String]) -> some View {
         VStack(alignment:.leading,spacing:12) {
-            fieldPanel
+            fieldPanel(warnings)
             Divider()
             Text("静态页面").font(.headline)
             Toggle("UIF2 无损压缩",isOn:$compact)
@@ -584,7 +594,7 @@ struct PageEditor: View {
         }
     }
 
-    private var fieldPanel: some View {
+    private func fieldPanel(_ warnings: [String]) -> some View {
         let slot = selectedField
         let field = project.page.fields[slot]
         let value = Binding<LiveField>(get:{ project.page.fields[slot] },set:{ update in
@@ -613,6 +623,13 @@ struct PageEditor: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Toggle("显示字段边界",isOn:$guides)
+            Toggle("画布预览样例",isOn:$liveSamples)
+            if sampling && project.page.fields.contains(where: { $0.enabled }) {
+                FieldSamples(values:$samples,slot:slot,enabled:field.enabled,
+                             warnings:warnings + page.fieldOverlapWarnings,
+                             expansion:project.page.expandedField(slot,values:samples,assets:project.assets),
+                             apply:{ value.wrappedValue = $0 })
+            }
             Divider()
             let actions = project.actionBindings
             let current = actions.filter { $0.page == project.active }

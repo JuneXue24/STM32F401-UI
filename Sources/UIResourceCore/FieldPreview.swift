@@ -17,35 +17,16 @@ public extension StudioPage {
         guard (0...23).contains(v.hour), (0...59).contains(v.minute),
               (0...100).contains(v.battery), (0...12).contains(v.pinLength)
         else { throw ProjectError.invalid }
-        let strings = [String(format: "%02d:%02d", v.hour, v.minute), "\(v.battery)%",
-                       String(repeating: "*", count: v.pinLength), v.label]
         var warnings = [String]()
         for (index, field) in fields.enumerated() where field.enabled {
             let title = LiveField.titles[index]
-            let scalars = strings[index].unicodeScalars
-            guard scalars.prefix(17).count <= 16 else {
-                warnings.append("\(title)最多支持 16 个码点")
-                continue
-            }
-            // Validate the entire run before drawing any of it.
-            var run = [(Int, Raster)]()
-            var pen = 0
-            for scalar in scalars {
-                let cp = scalar.value
-                let id = cp < 127 ? cp : 0x20000000 + cp
-                guard let glyph = assets.first(where: { $0.id == id && $0.kind == .glyph }) else {
-                    warnings.append("\(title)缺少默认字形 " + String(format: "U+%04X", cp))
-                    break
-                }
-                let mask = glyph.raster
-                guard pen + mask.width <= field.width, mask.height <= field.height else {
-                    warnings.append("\(title)超出 \(field.width)×\(field.height) 字段框")
-                    break
-                }
-                run.append((pen, mask))
-                pen += glyph.advance == 0 ? mask.width : Int(glyph.advance)
-            }
-            if run.count == scalars.prefix(17).count {
+            let layout = v.layout(index,assets)
+            if let problem = layout.problem {
+                warnings.append(title + problem)
+            } else if layout.width > field.width || layout.height > field.height {
+                warnings.append("\(title)需要 \(layout.width)×\(layout.height) px，超出 \(field.width)×\(field.height) 字段框")
+            } else {
+                let run = layout.run
                 if checkContrast {
                     let ink = RGBA(rgb565:palette[field.color].rgb565)
                     var minimum = 21.0
@@ -72,5 +53,72 @@ public extension StudioPage {
             }
         }
         return (image, warnings)
+    }
+}
+
+private struct FieldLayout {
+    var run = [(Int, Raster)]()
+    var width = 0
+    var height = 0
+    var problem: String?
+}
+
+private extension PreviewValues {
+    // Mirror the default-font run in ui_runtime.c. The last advance is not ink.
+    func layout(_ index: Int, _ assets: [Asset]) -> FieldLayout {
+        let strings = [String(format:"%02d:%02d",hour,minute), "\(battery)%",
+                       String(repeating:"*",count:pinLength),label]
+        let scalars = strings[index].unicodeScalars
+        guard scalars.prefix(17).count <= 16 else { return FieldLayout(problem:"最多支持 16 个码点") }
+        var result = FieldLayout()
+        var pen = 0
+        for scalar in scalars {
+            let cp = scalar.value
+            let id = cp < 127 ? cp : 0x20000000 + cp
+            guard let glyph = assets.first(where:{ $0.id == id && $0.kind == .glyph }) else {
+                return FieldLayout(problem:"缺少默认字形 " + String(format:"U+%04X",cp))
+            }
+            let mask = glyph.raster
+            result.run.append((pen,mask))
+            result.width = max(result.width,pen + mask.width)
+            result.height = max(result.height,mask.height)
+            pen += glyph.advance == 0 ? mask.width : Int(glyph.advance)
+        }
+        return result
+    }
+}
+
+public extension StudioPage {
+    func expandedField(_ index: Int, values: PreviewValues, assets: [Asset]) -> LiveField? {
+        guard fields.indices.contains(index), LiveField.titles.indices.contains(index),
+              fields[index].enabled, (0...12).contains(values.pinLength),
+              (0...23).contains(values.hour), (0...59).contains(values.minute),
+              (0...100).contains(values.battery) else { return nil }
+        let layout = values.layout(index,assets)
+        var result = fields[index]
+        guard layout.problem == nil, layout.width <= display.width, layout.height <= display.height,
+              layout.width > result.width || layout.height > result.height else { return nil }
+        result.width = max(result.width,layout.width)
+        result.height = max(result.height,layout.height)
+        result.x = min(result.x,display.width-result.width)
+        result.y = min(result.y,display.height-result.height)
+        return result
+    }
+
+    var fieldOverlapWarnings: [String] {
+        let boxes = fields
+        var warnings = [String]()
+        for i in LiveField.titles.indices where boxes.indices.contains(i) && boxes[i].enabled {
+            let a = boxes[i]
+            for j in 0..<i where boxes[j].enabled {
+                let b = boxes[j]
+                let w = min(a.x+a.width,b.x+b.width) - max(a.x,b.x)
+                let h = min(a.y+a.height,b.y+b.height) - max(a.y,b.y)
+                if w > 0 && h > 0 {
+                    warnings.append("\(LiveField.titles[j])与\(LiveField.titles[i])字段框重叠 \(w)×\(h) px")
+                }
+            }
+        }
+        return warnings
     }
 }
