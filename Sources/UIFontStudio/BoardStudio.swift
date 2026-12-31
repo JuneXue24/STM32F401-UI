@@ -15,6 +15,7 @@ struct BoardStudio: View {
     @State private var draft: StudioProject
     @State private var session = ControlSession()
     @State private var tab = 0
+    @State private var trace = BoardTrace()
     @State private var history = BoardWiringHistory()
     @State private var wiringPage: UInt32?
     @State private var wiringSelection: BoardSource?
@@ -33,8 +34,7 @@ struct BoardStudio: View {
 
     private func visit(_ id: UInt32) {
         activity = UUID()
-        draft.selectPage(id)
-        session = ControlSession()
+        trace.visit(id,project:&draft,session:&session,values:values)
     }
 
     private func edit(_ index: Int, _ update: (inout PanelControl) -> Void) {
@@ -160,9 +160,7 @@ struct BoardStudio: View {
                     let mapped = keys.contains { $0.key == key || $0.key == "keypad" }
                     Button {
                         if mapped { activity = UUID() }
-                        if let target = session.boardPress(key,page:draft.active,mapping:keys,approved:approved) {
-                            draft.selectPage(target)
-                        }
+                        trace.press(key,approved:approved,project:&draft,session:&session,values:values)
                     } label: {
                         Text(key).font(.title3.monospacedDigit().bold()).frame(width:72,height:32)
                             .foregroundStyle(mapped ? Color.pink : Color.secondary)
@@ -186,7 +184,8 @@ struct BoardStudio: View {
                     Text("全局流程").tag(1)
                     Text("业务事件").tag(2)
                     Text("连线").tag(3)
-                }.labelsHidden().pickerStyle(.segmented).frame(width:340)
+                    Text("调试").tag(4)
+                }.labelsHidden().pickerStyle(.segmented).frame(width:380)
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("应用") {
@@ -195,14 +194,18 @@ struct BoardStudio: View {
                     dismiss()
                 }.buttonStyle(.borderedProminent).disabled(!changed)
             }
-            if tab == 3 {
+            if tab == 4 {
+                BoardTraceView(trace:$trace,project:draft,inject:{ fault in
+                    trace.fault(fault,project:draft,session:&session,values:values)
+                }) { tab = 0 }
+            } else if tab == 3 {
                 BoardWiringView(draft:$draft,changed:$changed,page:$wiringPage,
                                 selection:$wiringSelection,history:$history) { id in
                     visit(id)
                     tab = 0
                 }
             } else if tab == 2 {
-                BoardEventsView(draft:$draft,session:$session,changed:Binding(get:{ changed },set:{ value in
+                BoardEventsView(draft:$draft,session:$session,trace:$trace,values:values,changed:Binding(get:{ changed },set:{ value in
                     history = BoardWiringHistory()
                     changed = value
                 })) { tab = 0 }
@@ -221,7 +224,8 @@ struct BoardStudio: View {
                         while !Task.isCancelled && token == activity {
                             let delta = ContinuousClock.now.duration(to:deadline)
                             if delta <= .zero {
-                                visit(draft.sheets[0].id)
+                                trace.visit(draft.sheets[0].id,automatic:true,project:&draft,session:&session,values:values)
+                                remaining = 0
                                 return
                             }
                             remaining = Int(delta.components.seconds) + (delta.components.attoseconds > 0 ? 1 : 0)

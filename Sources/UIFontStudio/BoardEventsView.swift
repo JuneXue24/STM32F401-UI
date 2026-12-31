@@ -5,6 +5,8 @@ import UIResourceCore
 struct BoardEventsView: View {
     @Binding var draft: StudioProject
     @Binding var session: ControlSession
+    @Binding var trace: BoardTrace
+    let values: PreviewValues
     @Binding var changed: Bool
     let resume: () -> Void
     @State private var last: BoardEvent?
@@ -36,7 +38,7 @@ struct BoardEventsView: View {
                 ForEach(draft.sheets) { page in Text(page.title).tag(page.id) }
             }.labelsHidden().frame(maxWidth:.infinity).help(event.symbol)
             Button {
-                if draft.simulateEvent(event,session:&session) { last = event }
+                if trace.event(event,project:&draft,session:&session,values:values) { last = event }
             } label: {
                 Image(systemName:"play.fill").frame(width:18,height:18)
             }.buttonStyle(.bordered).tint(.pink)
