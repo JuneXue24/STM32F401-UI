@@ -1,0 +1,15 @@
+{
+  "options" : {
+    "custom" : {
+      "accent" : 50431,
+      "background" : 4228,
+      "foreground" : 63423
+    },
+    "includeShapes" : true,
+    "preserveStatus" : true,
+    "profile" : "胶囊",
+    "theme" : "深海青",
+    "tintIcons" : true
+  },
+  "version" : 1
+}

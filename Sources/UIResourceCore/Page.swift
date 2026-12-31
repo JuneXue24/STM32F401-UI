@@ -29,6 +29,8 @@ public struct PageLayer: Codable, Identifiable, Sendable {
     public var locked: Bool?
     public var visible = true
     public var tint = 0
+    var customColors: RGBTheme?
+    public var palette: [RGBA] { customColors?.colors ?? StudioPage.colors }
 
     public init(_ asset: Asset,display:Display = .smartLock) {
         source = asset.id
@@ -56,6 +58,9 @@ public struct StudioPage: Codable, Sendable {
         get { live ?? LiveField.defaults }
         set { live = newValue }
     }
+    public internal(set) var themeOptions: ThemeOptions?
+    public var palette: [RGBA] { themeOptions?.custom?.colors ?? Self.colors }
+    var usesCustomTheme: Bool { themeOptions != nil || layers.contains { $0.customColors != nil } }
     public var background = 2
     public var showInk = true
     private var target: Display?
@@ -150,10 +155,10 @@ public struct StudioPage: Codable, Sendable {
 
     func composite(_ assets: [Asset], transparent: Bool, session: ControlSession? = nil) throws -> Raster {
         try validate(assets:assets)
-        var r = Raster(display.width,display.height,background:transparent ? .clear : Self.colors[background])
+        var r = Raster(display.width,display.height,background:transparent ? .clear : palette[background])
         for l in layers where l.visible {
             let src = try l.pixels(assets,session:session)
-            r.blit(src,l.x,l.y,l.tint == 0 ? nil : Self.colors[l.tint])
+            r.blit(src,l.x,l.y,l.tint == 0 ? nil : l.palette[l.tint])
         }
         if showInk {
             for (i,c) in ink.enumerated() where c != 0 { r.pixel(i%display.width,i/display.width,Self.colors[Int(c)]) }

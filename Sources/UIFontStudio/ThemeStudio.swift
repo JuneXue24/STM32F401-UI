@@ -1,5 +1,7 @@
 #if os(macOS)
 import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
 import UIResourceCore
 
 struct ThemeStudio: View {
@@ -9,14 +11,49 @@ struct ThemeStudio: View {
     @State private var allPages = true
     @State private var original = false
 
+    @State private var customTab = false
+    @State private var failure = ""
+
+    init(project: Binding<StudioProject>) {
+        _project = project
+        if let saved = project.wrappedValue.page.themeOptions {
+            _options = State(initialValue:saved)
+            _customTab = State(initialValue:true)
+        }
+    }
+
+    private func loadTheme() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let file = try FileHandle(forReadingFrom:url)
+            defer { try? file.close() }
+            let decoded = try ThemeOptions(themeData:file.read(upToCount:16385) ?? Data())
+            options = decoded
+            customTab = decoded.custom != nil
+            original = false
+        } catch { failure = "无法读取主题，请选择有效的主题 JSON 文件。" }
+    }
+
+    private func saveTheme() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "SmartHome-Theme.json"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try options.themeData().write(to:url,options:.atomic) }
+        catch { failure = error.localizedDescription }
+    }
+
     private func swatch(_ index: Int) -> Color {
         let c = StudioPage.colors[index]
         return Color(red:Double(c.r)/255,green:Double(c.g)/255,blue:Double(c.b)/255)
     }
 
     private func preset(_ theme: StudioTheme) -> some View {
-        let chosen = theme == options.theme
+        let chosen = options.custom == nil && theme == options.theme
         return Button {
+            options.custom = nil
             options.theme = theme
             options.profile = theme.profile
             original = false
@@ -36,9 +73,16 @@ struct ThemeStudio: View {
 
     private var controls: some View {
         VStack(alignment:.leading,spacing:9) {
-            Text("配色").font(.headline)
-            VStack(spacing:1) {
+            Picker("配色",selection:$customTab) {
+                Text("预设").tag(false)
+                Text("RGB565").tag(true)
+            }.labelsHidden().pickerStyle(.segmented)
+            if customTab {
+                RGBThemeEditor(options:$options)
+            } else {
+                VStack(spacing:1) {
                 ForEach(StudioTheme.allCases,id:\.self) { preset($0) }
+                }
             }
             Divider()
             Text("按键外形").font(.headline)
@@ -82,6 +126,8 @@ struct ThemeStudio: View {
                     Text("全部 \(project.sheets.count) 页").tag(true)
                 }.labelsHidden().pickerStyle(.segmented).frame(width:178)
                 Spacer()
+                Button("导入",action:loadTheme)
+                Button("保存主题",action:saveTheme)
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("应用到 \(pages.count) 页") { project = preview; dismiss() }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
@@ -91,8 +137,11 @@ struct ThemeStudio: View {
                 Divider()
                 VStack(spacing:12) {
                     HStack {
-                        Text(original ? "原始外观" : options.theme.rawValue).bold()
+                        Text(original ? "原始外观" : (options.custom == nil ? options.theme.rawValue : "自定义")).bold()
                         Text(project.display.label).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        if !original && (options.palette.textContrast < 4.5 || options.palette.accentContrast < 3) {
+                            Label("对比度偏低",systemImage:"exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                        }
                         Spacer()
                         Toggle("对比原图",isOn:$original).toggleStyle(.switch).controlSize(.small)
                     }
@@ -105,9 +154,12 @@ struct ThemeStudio: View {
                     }
                 }
             }
-            Text("动态字段显示模拟值。直角或胶囊按键使用 v13 工程格式，导出后请同步更新 BIN 和 C 文件。")
+            Text("自定义颜色使用 v14 工程格式。对比度仅估算主题色，导出后请同步更新 BIN 和 C 文件。")
                 .font(.caption).foregroundStyle(.secondary)
-        }.padding(20).frame(width:832,height:606)
+        }.padding(20).frame(width:852,height:648)
+            .alert("主题文件",isPresented:Binding(get:{ !failure.isEmpty },set:{ if !$0 { failure = "" } })) {
+                Button("好") { failure = "" }
+            } message: { Text(failure) }
             .onChange(of:options) { original = false }
     }
 }

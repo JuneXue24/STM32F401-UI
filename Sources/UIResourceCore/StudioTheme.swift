@@ -7,7 +7,7 @@ public enum ButtonProfile: String, Codable, CaseIterable, Sendable {
     }
 }
 
-public enum StudioTheme: String, CaseIterable, Sendable {
+public enum StudioTheme: String, Codable, CaseIterable, Sendable {
     case lagoon = "深海青", amber = "琥珀黑", glacier = "冰川蓝", mint = "薄荷绿", coral = "珊瑚红"
     public var background: Int {
         switch self { case .lagoon,.coral: return 8; case .glacier: return 1; default: return 2 }
@@ -31,7 +31,9 @@ public enum StudioTheme: String, CaseIterable, Sendable {
     }
 }
 
-public struct ThemeOptions: Equatable, Sendable {
+public struct ThemeOptions: Codable, Equatable, Sendable {
+    public var custom: RGBTheme?
+    private var roles: StudioTheme { custom == nil ? theme : .lagoon }
     public var theme: StudioTheme
     public var profile: ButtonProfile
     public var preserveStatus = true
@@ -45,18 +47,22 @@ public struct ThemeOptions: Equatable, Sendable {
 
     private func accent(_ old: Int) -> Int {
         if old == 0 || (preserveStatus && (old == 4 || old == 5)) { return old }
-        return theme.accent
+        return roles.accent
     }
 
     fileprivate func apply(to page: inout StudioPage, icons: Set<UInt32>) {
-        page.background = theme.background
+        page.themeOptions = custom == nil ? nil : self
+        page.background = roles.background
         var fields = page.fields
-        for i in fields.indices where fields[i].enabled { fields[i].color = theme.foreground }
+        for i in fields.indices where fields[i].enabled { fields[i].color = roles.foreground }
         if fields.contains(where: { $0.enabled }) { page.fields = fields }
         for i in page.layers.indices where page.layers[i].editable {
             var layer = page.layers[i]
+            guard layer.control != nil || layer.text != nil || (layer.shape != nil && includeShapes)
+                || (tintIcons && icons.contains(layer.source)) else { continue }
+            layer.customColors = custom
             if var control = layer.control {
-                control.accent = control.kind == .progress ? accent(control.accent) : theme.accent
+                control.accent = control.kind == .progress ? accent(control.accent) : roles.accent
                 if control.kind == .button || control.kind == .keypad {
                     control.profile = profile == .rounded ? nil : profile
                 }
@@ -65,7 +71,7 @@ public struct ThemeOptions: Equatable, Sendable {
                 shape.outline = accent(shape.outline)
                 shape.fill = accent(shape.fill)
                 if shape.gradientEnd != 0 {
-                    shape.gradientEnd = shape.fill == theme.foreground ? theme.accent : theme.foreground
+                    shape.gradientEnd = shape.fill == roles.foreground ? roles.accent : roles.foreground
                 }
                 layer.shape = shape
             } else if layer.text != nil || (tintIcons && icons.contains(layer.source)) {
@@ -74,12 +80,13 @@ public struct ThemeOptions: Equatable, Sendable {
                 let backing = page.layers[..<i].reversed().first { item in
                     guard item.visible, let shape = item.shape, shape.kind.closed, shape.fill != 0 else { return false }
                     return x >= item.x && x < item.x+item.width && y >= item.y && y < item.y+item.height
-                }?.shape?.fill
+                }
                 if let backing {
-                    let c = StudioPage.colors[backing]
+                    let c = backing.palette[backing.shape?.fill ?? 0]
+                    layer.customColors = nil
                     layer.tint = Int(c.r)*3 + Int(c.g)*6 + Int(c.b) > 1450 ? 2 : 1
                 } else {
-                    layer.tint = layer.text != nil ? theme.foreground : theme.accent
+                    layer.tint = layer.text != nil ? roles.foreground : roles.accent
                 }
             }
             page.layers[i] = layer

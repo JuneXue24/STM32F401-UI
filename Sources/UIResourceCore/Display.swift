@@ -37,6 +37,7 @@ public extension StudioPage {
         let w = scale(old.width),h = scale(old.height)
         let dx = (target.width-w)/2,dy = (target.height-h)/2
         result.background = background
+        result.themeOptions = themeOptions
         result.showInk = showInk
         result.layers = layers.map { source in
             var item = source

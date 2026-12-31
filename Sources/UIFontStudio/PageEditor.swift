@@ -428,12 +428,12 @@ struct PageEditor: View {
         draft = next
     }
 
-    private func palette(_ title:String, _ value:Binding<Int>, original:Bool = false) -> some View {
+    private func palette(_ title:String, _ value:Binding<Int>, original:Bool = false, colors:[RGBA] = StudioPage.colors) -> some View {
         VStack(alignment:.leading) {
             Text(title).font(.caption)
             HStack(spacing:4) {
                 ForEach((original ? 0 : 1)..<10,id:\.self) { i in
-                    let c = StudioPage.colors[i]
+                    let c = colors[i]
                     Button { value.wrappedValue = i } label: {
                         ZStack {
                             Circle().fill(Color(red:Double(c.r)/255,green:Double(c.g)/255,blue:Double(c.b)/255))
@@ -550,7 +550,7 @@ struct PageEditor: View {
             VStack(alignment:.leading,spacing:12) {
                 Text("画布").font(.title3.bold())
                 Button("主题与组件外观") { showingTheme = true }.disabled(busy || draft != nil || box != nil)
-                palette("背景",$project.page.background)
+                palette("背景",$project.page.background,colors:page.palette)
                 Divider()
                 if mode == 4 { ShapeInspector(style:$shape,existingLayer:false); paintTools; Divider() }
                 Toggle("手绘层",isOn:$project.page.showInk)
@@ -608,7 +608,7 @@ struct PageEditor: View {
                     Stepper("宽 \(field.width)",value:value.width,in:1...panel.width)
                     Stepper("高 \(field.height)",value:value.height,in:1...panel.height)
                 }
-                palette("文字颜色",value.color)
+                palette("文字颜色",value.color,colors:page.palette)
                 Text("内置汉字高 24 px，数字高 14 px。文字放不下时固件返回错误。")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -749,7 +749,7 @@ struct PageEditor: View {
         }.controlSize(.small).font(.caption).disabled(draft != nil || box != nil)
     }
 
-    @ViewBuilder private func controlSettings(_ value: Binding<PanelControl>) -> some View {
+    @ViewBuilder private func controlSettings(_ value: Binding<PanelControl>, colors:[RGBA]) -> some View {
         let kind = value.wrappedValue.kind
         if kind == .button || kind == .keypad {
             Picker("按键外形",selection:Binding(get:{ value.wrappedValue.profile ?? .rounded },set:{ profile in
@@ -772,7 +772,7 @@ struct PageEditor: View {
         if kind == .progress {
             Stepper("进度 \(value.wrappedValue.percent)%",value:value.percent,in:0...100)
         }
-        palette("控件颜色",value.accent)
+        palette("控件颜色",value.accent,colors:colors)
     }
 
     private func controls(_ i:Int) -> some View {
@@ -807,15 +807,15 @@ struct PageEditor: View {
             if l.text != nil { Button("编辑文字…") { textRequest = l } }
             if let control = l.control {
                 controlSettings(Binding(get: { binding.wrappedValue.control ?? control },
-                                        set: { binding.wrappedValue.control = $0 }))
+                                        set: { binding.wrappedValue.control = $0 }),colors:l.palette)
             } else if let current = l.shape {
                 ShapeInspector(style: Binding(get: { binding.wrappedValue.shape ?? current }, set: { value in
                     var layer = binding.wrappedValue
                     layer.restyle(value,on:panel)
                     binding.wrappedValue = layer
-                }))
+                }),colors:l.palette)
             } else {
-                palette("图层着色",binding.tint,original:true)
+                palette("图层着色",binding.tint,original:true,colors:l.palette)
             }
             HStack {
                 Button("上移") { reorder(1) }.disabled(i+1 == project.page.layers.count)

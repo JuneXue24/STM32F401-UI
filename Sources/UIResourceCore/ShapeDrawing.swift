@@ -35,9 +35,9 @@ public struct ShapeStyle: Codable, Sendable {
             && (0...32).contains(insetX) && (0...32).contains(insetY)
     }
 
-    func render(width w: Int, height h: Int) -> Raster {
+    func render(width w: Int, height h: Int, palette: [RGBA] = StudioPage.colors) -> Raster {
         var image = Raster(w,h)
-        let color = StudioPage.colors[outline]
+        let color = palette[outline]
         let halfW = Double(w)/2, halfH = Double(h)/2
         if !kind.closed {
             let x0 = Double(min(insetX,(w-1)/2)), y0 = Double(min(insetY,(h-1)/2))
@@ -86,9 +86,9 @@ public struct ShapeStyle: Codable, Sendable {
             }
         }
         func fillColor(_ x: Int, _ y: Int) -> RGBA {
-            let a = StudioPage.colors[fill]
+            let a = palette[fill]
             guard fill != 0, gradientEnd != 0 else { return a }
-            let b = StudioPage.colors[gradientEnd]
+            let b = palette[gradientEnd]
             let t = vertical ? y : x, n = max(1,(vertical ? h : w)-1)
             func blend(_ start: UInt8, _ end: UInt8) -> UInt8 {
                 UInt8((Int(start)*(n-t) + Int(end)*t + n/2)/n)
@@ -138,7 +138,7 @@ public extension PageLayer {
         if let text { return try text.layout(assets,width:width,height:height).image }
         if let shape {
             guard shape.valid else { throw ProjectError.invalid }
-            return shape.render(width:width,height:height)
+            return shape.render(width:width,height:height,palette:palette)
         }
         guard let a = assets.first(where: { $0.id == source }) else { throw ProjectError.invalid }
         return a.raster.width == width && a.raster.height == height ? a.raster : a.raster.resized(width,height)

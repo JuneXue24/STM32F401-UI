@@ -46,7 +46,7 @@ public extension StudioProject {
             try sheet.content.validate(assets:assets)
             for layer in sheet.content.layers where layer.visible && layer.control?.kind == .pin {
                 guard let c = layer.control else { continue }
-                let color = StudioPage.colors[c.accent]
+                let color = layer.palette[c.accent]
                 let rgb = (Int(color.r >> 3) << 11) | (Int(color.g >> 2) << 5) | Int(color.b >> 3)
                 code += "    {\(sheet.id)u,\(layer.x),\(layer.y),\(layer.width),\(layer.height),\(rgb)u},\n"
             }

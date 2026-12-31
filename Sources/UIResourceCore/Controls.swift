@@ -33,16 +33,18 @@ public struct PanelControl: Codable, Sendable {
             && (target == nil || kind == .button || kind == .keypad)
     }
 
-    func draw(entered: Int, pressed: Int?) -> Raster {
+    func draw(entered: Int, pressed: Int?, custom: RGBTheme? = nil) -> Raster {
         let (w,h) = kind.dimensions
         var image = Raster(w,h)
-        let color = StudioPage.colors[accent]
-        let contrast: RGBA = Int(color.r)*3 + Int(color.g)*6 + Int(color.b) > 1450 ? .black : .white
+        let color = (custom?.colors ?? StudioPage.colors)[accent]
+        let contrast: RGBA = custom != nil ? color.readableInk : Int(color.r)*3 + Int(color.g)*6 + Int(color.b) > 1450 ? .black : .white
         func key(_ title: String, _ index: Int, _ x: Int, _ y: Int, _ width: Int, _ primary: Bool) {
             let down = pressed == index
             let fill = down ? 1 : primary ? accent : 8
             let face = ShapeStyle(.rounded,outline:down ? 1 : accent,fill:fill,radius:profile?.radius ?? 8)
-            image.blit(face.render(width:width,height:32),x,y)
+            var keyColors = StudioPage.colors
+            if !down { keyColors[accent] = color }
+            image.blit(face.render(width:width,height:32,palette:keyColors),x,y)
             image.text(title,x+(width-title.count*12+2)/2,y+(down ? 11 : 9),2,down ? .black : primary ? contrast : .white)
         }
         switch kind {
@@ -109,7 +111,7 @@ extension PageLayer {
         let pressed = session?.pressed
         var preview = control
         if let percent = session?.progress { preview.percent = min(100,max(0,percent)) }
-        return preview.draw(entered:session?.count ?? 0,pressed:pressed?.layer == id ? pressed?.key : nil)
+        return preview.draw(entered:session?.count ?? 0,pressed:pressed?.layer == id ? pressed?.key : nil,custom:customColors)
             .resized(width,height)
     }
 }

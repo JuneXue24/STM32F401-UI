@@ -4,6 +4,7 @@ import UIResourceCore
 struct ShapeInspector: View {
     @Binding var style: UIResourceCore.ShapeStyle
     var existingLayer = true
+    var colors = StudioPage.colors
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -41,12 +42,14 @@ struct ShapeInspector: View {
     }
 
     private func colorPicker(_ label: String, selection: Binding<Int>, allowClear: Bool) -> some View {
-        let names = ["无","白","黑","蓝","绿","红","灰","金","深蓝","青"]
+        let names = ["无","白","黑","蓝","绿","红","灰","金","深蓝","青"].enumerated().map { i, name in
+            colors[i] == StudioPage.colors[i] ? name : String(format:"0x%04X",colors[i].rgb565)
+        }
         return VStack(alignment:.leading,spacing:3) {
             Text(label + " · " + names[selection.wrappedValue]).font(.caption)
             HStack(spacing:4) {
                 ForEach(0..<10,id:\.self) { i in
-                    let color = StudioPage.colors[i]
+                    let color = colors[i]
                     Button { selection.wrappedValue = i } label: {
                         Circle().fill(Color(red: Double(color.r)/255, green: Double(color.g)/255,
                                             blue: Double(color.b)/255, opacity: i == 0 ? 0 : 1))

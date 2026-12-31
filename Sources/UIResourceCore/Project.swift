@@ -221,7 +221,8 @@ public struct StudioProject: Sendable {
         let controls = sheets.contains { $0.content.layers.contains { $0.control != nil } }
         let customKeys = sheets.contains { $0.content.layers.contains { $0.control?.boardKey != nil } }
         let styled = sheets.contains { $0.content.layers.contains { $0.control?.profile != nil } }
-        let archive = Archive(version:styled ? 13 : homeDelay > 0 ? 12 : !eventTargets.isEmpty ? 11 : customKeys ? 10 : controls ? 9 : hasText ? 8 : hasShapes ? 7 : display != .smartLock ? 6 : (live ? 5 : (movie.isEmpty ? 3 : 4)), selected:selected.sorted(), format:format, baseHex:baseHex,
+        let customPalette = sheets.contains { $0.content.usesCustomTheme }
+        let archive = Archive(version:customPalette ? 14 : styled ? 13 : homeDelay > 0 ? 12 : !eventTargets.isEmpty ? 11 : customKeys ? 10 : controls ? 9 : hasText ? 8 : hasShapes ? 7 : display != .smartLock ? 6 : (live ? 5 : (movie.isEmpty ? 3 : 4)), selected:selected.sorted(), format:format, baseHex:baseHex,
                               fontName:fontName, chars:chars, glyphSize:glyphSize,
                               imageSize:imageSize, records:records, page:nil, inkCRC:nil, sheets:sheets,
                               inkChecks:sheets.map { Pack.crc32($0.content.ink) },
@@ -234,7 +235,7 @@ public struct StudioProject: Sendable {
     public init(data: Data) throws {
         self.init()
         let archive = try PropertyListDecoder().decode(Archive.self, from:data)
-        guard (1...13).contains(archive.version) else { throw ProjectError.version }
+        guard (1...14).contains(archive.version) else { throw ProjectError.version }
         guard (8...64).contains(archive.glyphSize), (16...480).contains(archive.imageSize),
               archive.format == "自动" || PixelFormat.allCases.contains(where: { $0.label == archive.format })
         else { throw ProjectError.invalid }
@@ -267,6 +268,7 @@ public struct StudioProject: Sendable {
             for (sheet,check) in zip(list,checks) {
                 guard sheet.id >= StudioPage.pageID, sheet.id < next, sheet.title.count <= 64,
                       check == Pack.crc32(sheet.content.ink) else { throw ProjectError.invalid }
+                guard archive.version >= 14 || !sheet.content.usesCustomTheme else { throw ProjectError.invalid }
                 guard archive.version >= 13 || !sheet.content.layers.contains(where: { $0.control?.profile != nil }) else { throw ProjectError.invalid }
                 guard archive.version >= 10 || !sheet.content.layers.contains(where: { $0.control?.boardKey != nil }) else { throw ProjectError.invalid }
                 guard archive.version >= 9 || !sheet.content.layers.contains(where: { $0.control != nil }) else { throw ProjectError.invalid }

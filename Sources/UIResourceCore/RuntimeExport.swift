@@ -18,9 +18,9 @@ public struct LiveField: Codable, Sendable {
         (0...(panel.width-width)).contains(x) && (0...(panel.height-height)).contains(y) &&
         (1..<StudioPage.colors.count).contains(color)
     }
-    var words: [UInt32] {
+    func words(_ palette: [RGBA]) -> [UInt32] {
         guard enabled else { return [0,0,0,0,0] }
-        let c = StudioPage.colors[color]
+        let c = palette[color]
         let rgb = (UInt32(c.r)>>3)<<11 | (UInt32(c.g)>>2)<<5 | (UInt32(c.b)>>3)
         return [UInt32(x),UInt32(y),UInt32(width),UInt32(height),rgb]
     }
@@ -32,7 +32,7 @@ public extension StudioProject {
         for sheet in sheets {
             try sheet.content.validate(assets:assets)
             values.append(sheet.id)
-            for field in sheet.content.fields { values += field.words }
+            for field in sheet.content.fields { values += field.words(sheet.content.palette) }
         }
         var bytes = [CChar](repeating:0,count:16384)
         let length = uif_pages(values,UInt32(sheets.count),&bytes,16384,header ? 1 : 0)

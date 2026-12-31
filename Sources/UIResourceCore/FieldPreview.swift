@@ -47,7 +47,7 @@ public extension StudioPage {
             }
             if run.count == scalars.prefix(17).count {
                 for (offset, mask) in run {
-                    image.blit(mask, field.x + offset, field.y, Self.colors[field.color])
+                    image.blit(mask, field.x + offset, field.y, palette[field.color])
                 }
             }
         }
