@@ -5,9 +5,29 @@ import UIResourceCore
 struct ScenePreview: View {
     let project: StudioProject
     @State var position: Int
+    @State private var session = ControlSession()
     @State private var dynamic = true
     @State private var values = PreviewValues()
     @Environment(\.dismiss) private var dismiss
+
+    private func interaction(_ page: StudioPage, scale: CGFloat) -> some Gesture {
+        func hit(_ p: CGPoint) -> ControlHit? {
+            page.controlHit(x:Int(floor(p.x/scale)),y:Int(floor(p.y/scale)),assets:project.assets)
+        }
+        return DragGesture(minimumDistance:0)
+            .onChanged { event in
+                let start = hit(event.startLocation)
+                session.pressed = start == hit(event.location) ? start : nil
+            }
+            .onEnded { event in
+                let end = hit(event.location)
+                guard end == hit(event.startLocation) else { session.pressed = nil; return }
+                if let target = session.release(end,on:page),
+                   let index = project.sheets.firstIndex(where:{ $0.id == target }) {
+                    position = index
+                }
+            }
+    }
 
     var body: some View {
         let sheet = project.sheets[position]
@@ -18,21 +38,36 @@ struct ScenePreview: View {
                 Text(project.display.label).monospacedDigit()
                 Button("完成") { dismiss() }.studioAction().keyboardShortcut(.cancelAction)
             }
-            if let result = try? sheet.content.preview(project.assets, values: dynamic ? values : nil) {
+            if let result = try? sheet.content.preview(project.assets, values: dynamic ? values : nil, session:session) {
                 let raster = result.image
                 let scale = min(1.5, 360 / CGFloat(raster.height))
                 Thumb(raster:raster)
                     .frame(width:CGFloat(raster.width)*scale,height:CGFloat(raster.height)*scale)
                     .background(.black)
+                    .contentShape(Rectangle())
+                    .gesture(interaction(sheet.content,scale:scale))
+                if sheet.content.layers.contains(where: { $0.visible && $0.control != nil }) {
+                    HStack {
+                        Text(session.message).font(.caption)
+                        Button("重置预览") { session = ControlSession() }
+                    }
+                }
+                if let bar = sheet.content.layers.first(where: { $0.visible && $0.control?.kind == .progress })?.control {
+                    HStack {
+                        Text("模拟进度 \(session.progress ?? bar.percent)%")
+                        Slider(value:Binding(get: { Double(session.progress ?? bar.percent) },
+                                             set: { session.progress = Int($0) }),in:0...100,step:1)
+                    }
+                }
                 if !result.warnings.isEmpty {
                     Text(result.warnings.joined(separator: " · ")).font(.caption).foregroundStyle(.orange)
                 }
             } else { Text("页面合成失败") }
             HStack {
-                Button("上一页") { position -= 1 }
+                Button("上一页") { session = ControlSession(); position -= 1 }
                     .keyboardShortcut(.leftArrow,modifiers:[]).disabled(position == 0)
                 Text("\(position+1) / \(project.sheets.count)").monospacedDigit()
-                Button("下一页") { position += 1 }
+                Button("下一页") { session = ControlSession(); position += 1 }
                     .keyboardShortcut(.rightArrow,modifiers:[]).disabled(position+1 >= project.sheets.count)
             }.padding(8).studioSurface()
             Divider()

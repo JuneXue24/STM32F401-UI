@@ -132,8 +132,9 @@ public extension PageLayer {
         shape = next
     }
 
-    func pixels(_ assets: [Asset]) throws -> Raster {
+    func pixels(_ assets: [Asset], session: ControlSession? = nil) throws -> Raster {
         guard (1...320).contains(width), (1...320).contains(height) else { throw ProjectError.invalid }
+        if let control { guard control.valid else { throw ProjectError.invalid }; return controlImage(control,session) }
         if let text { return try text.layout(assets,width:width,height:height).image }
         if let shape {
             guard shape.valid else { throw ProjectError.invalid }

@@ -4,6 +4,7 @@ public struct PageLayer: Codable, Identifiable, Sendable {
     public var id = UUID()
     public let source: UInt32
     public var x, y, width, height: Int
+    public var control: PanelControl?
     public var text: LayerText?
     public init(text: LayerText, x: Int, y: Int, width: Int, height: Int) {
         source = UInt32.max-1
@@ -83,7 +84,9 @@ public struct StudioPage: Codable, Sendable {
         else { throw ProjectError.invalid }
         for l in layers {
             let validSource: Bool
-            if let text = l.text {
+            if let control = l.control {
+                validSource = l.shape == nil && l.text == nil && l.tint == 0 && l.source == UInt32.max-2 && control.valid
+            } else if let text = l.text {
                 validSource = l.shape == nil && l.source == UInt32.max-1 && text.valid && text.ids.isSubset(of:ids)
             } else {
                 validSource = l.shape.map { $0.valid && l.source == UInt32.max && l.tint == 0 } ?? ids.contains(l.source)
@@ -145,11 +148,11 @@ public struct StudioPage: Codable, Sendable {
         try composite(assets, transparent: false)
     }
 
-    func composite(_ assets: [Asset], transparent: Bool) throws -> Raster {
+    func composite(_ assets: [Asset], transparent: Bool, session: ControlSession? = nil) throws -> Raster {
         try validate(assets:assets)
         var r = Raster(display.width,display.height,background:transparent ? .clear : Self.colors[background])
         for l in layers where l.visible {
-            let src = try l.pixels(assets)
+            let src = try l.pixels(assets,session:session)
             r.blit(src,l.x,l.y,l.tint == 0 ? nil : Self.colors[l.tint])
         }
         if showInk {

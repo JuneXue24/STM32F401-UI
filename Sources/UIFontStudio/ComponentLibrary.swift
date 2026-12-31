@@ -45,6 +45,19 @@ struct ComponentLibrary: View {
                 }
                 Spacer()
             }
+            HStack {
+                Text("交互控件").bold()
+                ForEach(ControlKind.allCases,id:\.self) { kind in
+                    Button(kind.rawValue) {
+                        let layer = PageLayer(control:PanelControl(kind),display:project.display)
+                        project.page.layers.append(layer)
+                        inserted(layer.id)
+                        dismiss()
+                    }.disabled(project.page.layers.count >= 64)
+                }
+            }
+            Text("在图层属性中设置跳转。交互仅用于 Mac 预览，保存为普通组件或导出页面时仅保留初始像素。")
+                .font(.caption).foregroundStyle(.secondary)
             Divider()
             HStack {
                 StudioSearch(prompt: "搜索组件名称或分类", query: $query)

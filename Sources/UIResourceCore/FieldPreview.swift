@@ -11,8 +11,8 @@ public struct PreviewValues {
 }
 
 public extension StudioPage {
-    func preview(_ assets: [Asset], values: PreviewValues?) throws -> (image: Raster, warnings: [String]) {
-        var image = try render(assets)
+    func preview(_ assets: [Asset], values: PreviewValues?, session: ControlSession? = nil) throws -> (image: Raster, warnings: [String]) {
+        var image = try composite(assets,transparent:false,session:session)
         guard let v = values else { return (image, []) }
         guard (0...23).contains(v.hour), (0...59).contains(v.minute),
               (0...100).contains(v.battery), (0...12).contains(v.pinLength)

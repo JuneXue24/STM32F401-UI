@@ -409,7 +409,7 @@ struct PageEditor: View {
     }
 
     private func layerRow(_ layer: PageLayer) -> some View {
-        let name = layer.label ?? layer.text?.content ?? layer.shape?.kind.rawValue ?? project.assets.first { $0.id == layer.source }?.name ?? "缺少素材"
+        let name = layer.label ?? layer.control?.kind.rawValue ?? layer.text?.content ?? layer.shape?.kind.rawValue ?? project.assets.first { $0.id == layer.source }?.name ?? "缺少素材"
         return HStack(spacing: 6) {
             if layer.editable && layer.groupID == nil {
                 Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
@@ -605,6 +605,27 @@ struct PageEditor: View {
         }.controlSize(.small).font(.caption).disabled(draft != nil || box != nil)
     }
 
+    @ViewBuilder private func controlSettings(_ value: Binding<PanelControl>) -> some View {
+        let kind = value.wrappedValue.kind
+        if kind == .button || kind == .keypad {
+            Picker(kind == .keypad ? "满 6 位按 OK" : "跳转",selection:value.target) {
+                Text("未设置").tag(nil as UInt32?)
+                ForEach(project.sheets) { sheet in
+                    Text(sheet.title).tag(Optional(sheet.id))
+                }
+            }
+        }
+        if kind == .button {
+            Picker("按钮文字",selection:value.caption) {
+                ForEach(["NEXT","BACK","HOME","OK","CANCEL","RESET","START"],id:\.self) { Text($0) }
+            }
+        }
+        if kind == .progress {
+            Stepper("进度 \(value.wrappedValue.percent)%",value:value.percent,in:0...100)
+        }
+        palette("控件颜色",value.accent)
+    }
+
     private func controls(_ i:Int) -> some View {
         let l = page.layers[i]
         // Bind by persistent identity so undo or deletion cannot redirect a stale control.
@@ -635,7 +656,10 @@ struct PageEditor: View {
                 }
             }
             if l.text != nil { Button("编辑文字…") { textRequest = l } }
-            if let current = l.shape {
+            if let control = l.control {
+                controlSettings(Binding(get: { binding.wrappedValue.control ?? control },
+                                        set: { binding.wrappedValue.control = $0 }))
+            } else if let current = l.shape {
                 ShapeInspector(style: Binding(get: { binding.wrappedValue.shape ?? current }, set: { value in
                     var layer = binding.wrappedValue
                     layer.restyle(value,on:panel)
