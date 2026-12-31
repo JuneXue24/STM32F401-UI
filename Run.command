@@ -53,6 +53,8 @@ bash Scripts/check-smartlock.sh "$tmp/flow"
 xcrun swift run -c release uiresource runtime Examples/EventFlow.uifstudio "$tmp/events"
 cmp "$tmp/flow/ui_assets.bin" "$tmp/events/ui_assets.bin"
 bash Scripts/check-smartlock.sh "$tmp/events" events
+xcrun swift run -c release uiresource runtime Examples/SmartHome.uifstudio "$tmp/home"
+bash Scripts/check-smartlock.sh "$tmp/home" home
 xcrun clang -std=c99 -Wall -Wextra -Werror -I"$tmp/kit" -c "$tmp/kit/ui_actions.c" -o "$tmp/empty-actions.o"
 bash Scripts/build-mac-arm64.sh
 open "dist/UI Font Studio.app"

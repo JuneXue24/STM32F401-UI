@@ -89,6 +89,32 @@ int main(int argc,char **argv) {
     bin[99]^=1;
     assert(!ui_sl_init(&hooks));
     flush(240);
+    if(argc==3 && !strcmp(argv[2],"home")) {
+        assert(ui_sl_time(24,0)==UI_BAD && ui_sl_time(0,60)==UI_BAD);
+        assert(!ui_sl_time(23,59) && ui_sl_battery(70)==UI_NOT_FOUND);
+        assert(!key(16) && ui_sl_page()==0x03000003u);
+        assert(ui_sl_battery(101)==UI_BAD && !ui_sl_battery(100));
+        flush(240);
+        raw=0;
+        for(unsigned i=0;i<1499;i++)assert(!ui_sl_sample());
+        assert(ui_sl_page()==0x03000003u);
+        assert(!ui_sl_sample() && ui_sl_page()==0x03000002u);
+        assert(!key(8) && ui_sl_page()==0x03000000u);
+        expected=1;
+        assert(!key(8) && edits==1);
+        for(unsigned i=0;i<1000;i++)assert(!ui_sl_sample());
+        assert(!key(8) && edits==2);
+        for(unsigned i=0;i<1499;i++)assert(!ui_sl_sample());
+        assert(edits==2 && ui_sl_page()==0x03000000u);
+        assert(!ui_sl_sample() && !edits && ui_sl_page()==0x03000002u);
+        assert(!ui_sl_sample() && !ui_sl_sample() && ui_sl_page()==0x03000002u);
+        assert(!ui_sl_event(UI_SL_WIFI_ONLINE) && ui_sl_page()==0x03000005u);
+        assert(!ui_sl_event(UI_SL_WIFI_OFFLINE) && ui_sl_page()==0x03000006u);
+        assert(!ui_sl_event(UI_SL_PIN_REJECTED) && ui_sl_page()==0x03000004u);
+        assert(!key(8) && ui_sl_page()==0x03000000u);
+        puts("SmartHome: time, battery, network, retry, timeout boundary and held key passed");
+        return 0;
+    }
     raw=8;
     assert(!ui_sl_sample() && !ui_sl_sample() && ui_sl_page()==0x03000002u);
     assert(!key(16) && ui_sl_page()==0x03000003u);

@@ -49,6 +49,7 @@ public extension StudioProject {
         let bin = try Data(contentsOf:root.appendingPathComponent("ui_assets.bin"),options:.mappedIfSafe)
         guard bin.count >= 32 else { throw ProjectError.invalid }
         var code = String(format:"#define SL_EXPECTED_CRC 0x%08Xu\n",bin.r32(24))
+        code += "#define SL_HOME_SAMPLES \(homeDelay * 100)u\n"
         code += "static const sl_map_t sl_map[] = {\n"
         for item in keys {
             guard let key = item.key else { continue }

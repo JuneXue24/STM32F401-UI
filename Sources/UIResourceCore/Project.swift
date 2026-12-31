@@ -24,6 +24,14 @@ public struct StudioProject: Sendable {
     }
     public private(set) var sheets = [Sheet(id:StudioPage.pageID,title:"custom_page",content:StudioPage())]
     public private(set) var active = StudioPage.pageID
+    public static let homeDelays = [0,5,10,15,30,60,120,300]
+    public private(set) var homeDelay = 0
+    @discardableResult
+    public mutating func setHomeDelay(_ seconds: Int) -> Bool {
+        guard Self.homeDelays.contains(seconds) else { return false }
+        homeDelay = seconds
+        return true
+    }
     var eventTargets: [String:UInt32] = [:]
     private var nextPage = StudioPage.pageID + 1
     public private(set) var faces: [Face] = []
@@ -192,6 +200,7 @@ public struct StudioProject: Sendable {
         var inkChecks: [UInt32]?
         var active, nextPage: UInt32?
         var faces: [Face]?
+        var homeDelay: Int?
         var eventTargets: [String:UInt32]?
         var movie: [MovieFrame]?
     }
@@ -211,11 +220,11 @@ public struct StudioProject: Sendable {
         let hasText = sheets.contains { $0.content.layers.contains { $0.text != nil } }
         let controls = sheets.contains { $0.content.layers.contains { $0.control != nil } }
         let customKeys = sheets.contains { $0.content.layers.contains { $0.control?.boardKey != nil } }
-        let archive = Archive(version:!eventTargets.isEmpty ? 11 : customKeys ? 10 : controls ? 9 : hasText ? 8 : hasShapes ? 7 : display != .smartLock ? 6 : (live ? 5 : (movie.isEmpty ? 3 : 4)), selected:selected.sorted(), format:format, baseHex:baseHex,
+        let archive = Archive(version:homeDelay > 0 ? 12 : !eventTargets.isEmpty ? 11 : customKeys ? 10 : controls ? 9 : hasText ? 8 : hasShapes ? 7 : display != .smartLock ? 6 : (live ? 5 : (movie.isEmpty ? 3 : 4)), selected:selected.sorted(), format:format, baseHex:baseHex,
                               fontName:fontName, chars:chars, glyphSize:glyphSize,
                               imageSize:imageSize, records:records, page:nil, inkCRC:nil, sheets:sheets,
                               inkChecks:sheets.map { Pack.crc32($0.content.ink) },
-                              active:active, nextPage:nextPage, faces:faces, eventTargets:eventTargets.isEmpty ? nil : eventTargets, movie:movie.isEmpty ? nil : movie)
+                              active:active, nextPage:nextPage, faces:faces, homeDelay:homeDelay == 0 ? nil : homeDelay, eventTargets:eventTargets.isEmpty ? nil : eventTargets, movie:movie.isEmpty ? nil : movie)
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         return try encoder.encode(archive)
@@ -224,7 +233,7 @@ public struct StudioProject: Sendable {
     public init(data: Data) throws {
         self.init()
         let archive = try PropertyListDecoder().decode(Archive.self, from:data)
-        guard (1...11).contains(archive.version) else { throw ProjectError.version }
+        guard (1...12).contains(archive.version) else { throw ProjectError.version }
         guard (8...64).contains(archive.glyphSize), (16...480).contains(archive.imageSize),
               archive.format == "自动" || PixelFormat.allCases.contains(where: { $0.label == archive.format })
         else { throw ProjectError.invalid }
@@ -268,6 +277,9 @@ public struct StudioProject: Sendable {
             sheets = list
             active = cursor
             nextPage = next
+        }
+        if let seconds = archive.homeDelay {
+            guard archive.version >= 12, setHomeDelay(seconds) else { throw ProjectError.invalid }
         }
         if let targets = archive.eventTargets {
             let names = Set(BoardEvent.allCases.map(\.symbol))

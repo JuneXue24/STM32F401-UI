@@ -15,6 +15,10 @@ struct BoardStudio: View {
     @State private var draft: StudioProject
     @State private var session = ControlSession()
     @State private var tab = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var values = PreviewValues()
+    @State private var activity = UUID()
+    @State private var remaining = 0
     @State private var approved = false
     @State private var changed = false
     @Environment(\.dismiss) private var dismiss
@@ -25,6 +29,7 @@ struct BoardStudio: View {
     }
 
     private func visit(_ id: UInt32) {
+        activity = UUID()
         draft.selectPage(id)
         session = ControlSession()
     }
@@ -111,6 +116,23 @@ struct BoardStudio: View {
                     if keys.isEmpty { Text("此页没有可见的跳转按钮或键盘").padding(.vertical) }
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }
+            Divider()
+            Picker("空闲回首页",selection:Binding(get:{ draft.homeDelay },set:{ delay in
+                if draft.setHomeDelay(delay) { activity = UUID(); changed = true }
+            })) {
+                ForEach(StudioProject.homeDelays,id:\.self) { delay in
+                    Text(delay == 0 ? "关闭" : "\(delay) 秒").tag(delay)
+                }
+            }
+            if draft.page.fields[0].enabled {
+                HStack {
+                    Stepper("时 \(values.hour)",value:$values.hour,in:0...23)
+                    Stepper("分 \(values.minute)",value:$values.minute,in:0...59)
+                }.monospacedDigit()
+            }
+            if draft.page.fields[1].enabled {
+                Stepper("电量 \(values.battery)%",value:$values.battery,in:0...100)
+            }
             Text(exclusive ? "数字键盘独占本页。* 删除，# 确认。" : "手动绑定优先，自动分配使用剩余按键。")
                 .font(.callout).foregroundStyle(.secondary)
         }.frame(width:342)
@@ -118,15 +140,22 @@ struct BoardStudio: View {
 
     private func simulator(_ keys: [SmartLockKey]) -> some View {
         VStack(spacing:10) {
-            if let result = try? draft.page.preview(draft.assets,values:PreviewValues(),session:session) {
-                Thumb(raster:result.image).frame(width:240,height:240).background(.black)
-                    .clipShape(RoundedRectangle(cornerRadius:10))
+            if let result = try? draft.page.preview(draft.assets,values:values,session:session) {
+                ZStack {
+                    Thumb(raster:result.image).frame(width:240,height:240).background(.black)
+                        .id(draft.active).transition(.opacity)
+                }.clipShape(RoundedRectangle(cornerRadius:10))
+                    .animation(reduceMotion ? nil : .easeInOut(duration:0.18),value:draft.active)
             } else { Text("页面合成失败") }
-            Text(session.message).font(.callout).lineLimit(1)
+            HStack {
+                Text(session.message).lineLimit(1)
+                if remaining > 0 { Text("\(remaining)s").monospacedDigit().foregroundStyle(.pink) }
+            }.font(.callout)
             LazyVGrid(columns:Array(repeating:GridItem(.fixed(72)),count:3),spacing:6) {
                 ForEach("123456789*0#".map(String.init),id:\.self) { key in
                     let mapped = keys.contains { $0.key == key || $0.key == "keypad" }
                     Button {
+                        if mapped { activity = UUID() }
                         if let target = session.boardPress(key,page:draft.active,mapping:keys,approved:approved) {
                             draft.selectPage(target)
                         }
@@ -170,6 +199,21 @@ struct BoardStudio: View {
                 }
             } else {
                 HStack(spacing:20) { routes(keys); simulator(keys) }
+                    .task(id:activity) {
+                        remaining = 0
+                        guard draft.active != draft.sheets[0].id, draft.homeDelay > 0 else { return }
+                        let token = activity
+                        let deadline = ContinuousClock.now.advanced(by:.seconds(draft.homeDelay))
+                        while !Task.isCancelled && token == activity {
+                            let delta = ContinuousClock.now.duration(to:deadline)
+                            if delta <= .zero {
+                                visit(draft.sheets[0].id)
+                                return
+                            }
+                            remaining = Int(delta.components.seconds) + (delta.components.attoseconds > 0 ? 1 : 0)
+                            do { try await Task.sleep(for:min(delta,.seconds(1))) } catch { return }
+                        }
+                    }
                 Text("仅模拟单次按键和页面跳转，不记录密码，不连接设备。验证开关不会导出。")
                     .font(.caption).foregroundStyle(.secondary)
             }

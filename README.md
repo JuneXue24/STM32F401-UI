@@ -1,6 +1,21 @@
-# STM32F401-UI · UI Font Studio v0.27.0 开发版
+# STM32F401-UI · UI Font Studio v0.28.0 开发版
 
 <img src="Assets/AppIcon.png" width="128" alt="蓝青色玻璃底的像素字母 A">
+
+## v0.28.0 门锁状态与空闲返回
+
+[开发进度与验证范围](PROJECT_STATUS.md) · [板级接入](Ports/SmartLock/SmartLock.md)
+
+打开 Examples/SmartHome.uifstudio，选择「导出 → 按键绑定与门锁模拟」。按 1 输入密码，按 2 预览电量。在「业务事件」中可试走验证拒绝、重试、网络上线和离线路径。示例共七页，空闲返回默认为 15 秒。已有工程默认关闭。全局流程仍按实体按键分析，事件页可能显示为按键不可达。
+
+- 在「按键模拟」设置空闲回首页，支持关闭或 5、10、15、30、60、120、300 秒。设定非零值后保存为工程 v12。关闭后恢复为其他功能所需的最低版本。Mac 倒计时只在按键模拟页运行，切换面板后重新计时。模拟器淡入淡出遵循系统减弱动态效果设置，STM32 仍按行刷新。
+- 时间和电量调节仅预览。板端从业务层提供数据，切页后需重新提交。空闲返回由每 10 ms 一次的采样驱动，实际间隔受阻塞和调度影响。修改返回时间需重新编译生成的适配代码。
+- 本版合入跨页外观工具，图层面板可复制、批量应用图形外观，画布面板可将复制的外观用于新图形。
+
+```bash
+swift run uiresource runtime Examples/SmartHome.uifstudio /tmp/SmartHomeKit
+bash Scripts/check-smartlock.sh /tmp/SmartHomeKit home
+```
 
 ## v0.27.0 门锁业务事件
 

@@ -35,7 +35,7 @@ static ui_pack_t pack;
 static ui_sl_hooks_t hooks;
 static uint8_t ready,armed,stable;
 static uint16_t previous;
-static unsigned idle;
+static unsigned idle,away;
 
 static int read_pack(void *ctx,uint32_t off,uint8_t *dst,uint32_t n) {
     (void)ctx;
@@ -65,7 +65,7 @@ static void reset_entry(void) {
 int ui_sl_init(const ui_sl_hooks_t *config) {
     int rc;
     ready=armed=stable=0;
-    previous=0;
+    away=previous=0;
     hooks=config ? *config : (ui_sl_hooks_t){0};
     reset_entry();
     rc=ui_pack_open(&pack,read_pack,NULL,UI_PACK_BYTES);
@@ -79,6 +79,12 @@ int ui_sl_init(const ui_sl_hooks_t *config) {
 }
 uint32_t ui_sl_page(void) { return ready ? flow.page : 0; }
 int ui_sl_flush(unsigned rows) { return ready ? ui_rt_flush(&display,rows) : UI_BAD; }
+int ui_sl_time(unsigned hour,unsigned minute) {
+    return ready ? ui_rt_time(&display,hour,minute) : UI_BAD;
+}
+int ui_sl_battery(unsigned percent) {
+    return ready ? ui_rt_battery(&display,percent) : UI_BAD;
+}
 int ui_sl_event(unsigned event) {
     uint32_t target;
     int rc;
@@ -87,6 +93,7 @@ int ui_sl_event(unsigned event) {
     if(!target)return UI_NOT_FOUND;
     rc=ui_rt_show(&display,target);
     if(rc)return rc;
+    away=0;
     flow.page=target;
     flow.entered=0;
     armed=stable=0;
@@ -96,7 +103,7 @@ int ui_sl_event(unsigned event) {
 
 int ui_sl_home(void) {
     if(!ready)return UI_BAD;
-    armed=stable=0;
+    away=armed=stable=0;
     reset_entry();
     return ui_actions_nav(&flow,UI_KEY_HOME);
 }
@@ -141,6 +148,9 @@ int ui_sl_sample(void) {
     uint16_t mask;
     unsigned bit=0;
     if(!ready)return UI_BAD;
+#if SL_HOME_SAMPLES > 0
+    if(flow.page!=ui_scenes[0].id && ++away>=SL_HOME_SAMPLES)return ui_sl_home();
+#endif
     if(flow.entered && ++idle>=1500u)cancel_input();
     if(TouchKey_ReadData(BUTTON_STA,2,bytes)) {
         armed=stable=0;
@@ -163,5 +173,6 @@ int ui_sl_sample(void) {
     if(!armed)return UI_OK;
     armed=0;
     while((mask>>bit)!=1u)bit++;
+    if(lookup(0) || lookup(keys[bit]))away=0;
     return press(keys[bit]);
 }

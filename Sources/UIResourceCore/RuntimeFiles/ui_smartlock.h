@@ -15,6 +15,8 @@ typedef struct {
 int ui_sl_init(const ui_sl_hooks_t *hooks);
 int ui_sl_sample(void);
 int ui_sl_flush(unsigned rows);
+int ui_sl_time(unsigned hour,unsigned minute);
+int ui_sl_battery(unsigned percent);
 int ui_sl_home(void);
 uint32_t ui_sl_page(void);
 /* Call from the UI owner only. Events change display state, never authorization. */
