@@ -3,6 +3,7 @@ import UIResourceCore
 
 struct ShapeInspector: View {
     @Binding var style: UIResourceCore.ShapeStyle
+    var existingLayer = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -15,7 +16,11 @@ struct ShapeInspector: View {
                 colorPicker("渐变终点", selection: $style.gradientEnd, allowClear: true)
                 if style.gradientEnd != 0 {
                     Toggle("垂直渐变",isOn:$style.vertical)
+                    Button("反转渐变") { reverseStyle() }
                 }
+            }
+            if existingLayer && style.kind == .arrow {
+                Button("反转箭头") { reverseStyle() }
             }
             if style.kind == .polygon {
                 Stepper("边数 \(style.sides)", value:$style.sides, in:3...12)
@@ -27,6 +32,12 @@ struct ShapeInspector: View {
                 Stepper("圆角 \(style.radius) px", value: $style.radius, in: 0...160)
             }
         }.controlSize(.small)
+    }
+
+    private func reverseStyle() {
+        var next = style
+        next.reverseDirection()
+        style = next
     }
 
     private func colorPicker(_ label: String, selection: Binding<Int>, allowClear: Bool) -> some View {

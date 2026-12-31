@@ -29,6 +29,7 @@ struct PageEditor: View {
     @State private var draft: StudioPage?
     @State private var previous: CGPoint?
     @State private var mode = 0
+    @State private var copiedPaint: UIResourceCore.ShapeStyle?
     @State private var shape = UIResourceCore.ShapeStyle(.rounded)
     @State private var sampled = false
     @State private var camera = CanvasCamera()
@@ -450,7 +451,7 @@ struct PageEditor: View {
             Text("图层  \(project.page.layers.count) / 64").font(.headline)
             Toggle("手绘层",isOn:$project.page.showInk)
             if mode == 4 {
-                ShapeInspector(style:$shape)
+                ShapeInspector(style:$shape,existingLayer:false)
             } else {
                 Stepper("笔宽  \(brush) px",value:$brush,in:1...15,step:2)
                 palette("画笔",$ink)
@@ -458,6 +459,7 @@ struct PageEditor: View {
             Button("清空手绘") { confirmClear = true }
             Divider()
             selectionTools
+            paintTools
             if mode != 4, let i = index { controls(i) }
             if project.page.layers.isEmpty {
                 Text("在左侧点选素材，再拖动调整位置。").font(.caption).foregroundStyle(.secondary)
@@ -537,6 +539,49 @@ struct PageEditor: View {
         return Button(title) {
             if let next = project.page.arranged(selected, layout) { commit(next) }
         }.disabled(!available).help(available ? title : "请检查选区空间和图层可见范围")
+    }
+
+    @ViewBuilder private var paintTools: some View {
+        let ids = selected
+        let targets = project.page.layers.filter { ids.contains($0.id) && $0.editable && $0.shape != nil }
+        if mode == 4 || !targets.isEmpty {
+            VStack(alignment:.leading,spacing:5) {
+                HStack {
+                    if mode == 4 {
+                        Button("复制外观") { copiedPaint = shape }
+                        Button("用于新图形") {
+                            if let source = copiedPaint { shape = shape.painted(from:source) }
+                        }.disabled(copiedPaint == nil)
+                    } else {
+                        Button("复制外观") { copiedPaint = targets.first?.shape }
+                            .disabled(targets.count != 1)
+                        Button("应用到 \(targets.count) 个图形") {
+                            guard let source = copiedPaint else { return }
+                            var next = project.page
+                            if next.applyPaint(source,to:ids) > 0 { project.page = next }
+                        }.disabled(copiedPaint == nil)
+                    }
+                }.controlSize(.small)
+                if let source = copiedPaint {
+                    HStack(spacing:5) {
+                        Text("已复制 · " + source.kind.rawValue).font(.caption)
+                        let colors = [source.outline,source.kind.closed ? source.fill : 0,
+                                      source.kind.closed && source.fill != 0 ? source.gradientEnd : 0]
+                        ForEach(colors.indices,id:\.self) { i in
+                            let value = colors[i]
+                            if value != 0 {
+                                let c = StudioPage.colors[value]
+                                Circle().fill(Color(red:Double(c.r)/255,green:Double(c.g)/255,blue:Double(c.b)/255))
+                                    .frame(width:12,height:12).overlay(Circle().stroke(.secondary,lineWidth:0.5))
+                            }
+                        }
+                        Spacer()
+                        Button { copiedPaint = nil } label: { Image(systemName:"xmark.circle") }
+                            .buttonStyle(.plain).help("清除已复制的外观")
+                    }
+                }
+            }
+        }
     }
 
     private var selectionTools: some View {
