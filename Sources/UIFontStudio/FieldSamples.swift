@@ -5,14 +5,17 @@ import UIResourceCore
 struct FieldSamples: View {
     @Binding var values: PreviewValues
     let slot: Int
-    let enabled: Bool
+    let field: LiveField
+    let display: UIResourceCore.Display
+    let fit: FieldFit
+    @State private var anchor = FieldAnchor.leading
     let warnings: [String]
     let expansion: LiveField?
     let apply: (LiveField) -> Void
 
     var body: some View {
         VStack(alignment:.leading,spacing:8) {
-            if enabled {
+            if field.enabled {
                 switch slot {
                 case 0:
                     HStack {
@@ -36,6 +39,7 @@ struct FieldSamples: View {
                 }.help("切换到 23:59、100% 电量和 12 位密码，保留动态文本")
                 Button("重置样例") { values = PreviewValues() }
             }
+            if field.enabled { sizing }
             ForEach(warnings,id:\.self) { warning in
                 Label(warning,systemImage:"exclamationmark.triangle.fill")
                     .foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)
@@ -44,9 +48,33 @@ struct FieldSamples: View {
                 Button("扩展至 \(box.width)×\(box.height) px") { apply(box) }
                     .help("修改当前字段框，超出屏幕时向左或向上移动")
             }
-            Text("样例不写入工程或静态导出。扩展字段框会修改工程。")
+            Text("样例不写入工程或静态导出。调整字段框会修改工程。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         }.controlSize(.small)
+    }
+
+    @ViewBuilder private var sizing: some View {
+        if let problem = fit.problem {
+            if warnings.isEmpty { Text(problem).foregroundStyle(.orange) }
+        } else {
+            let scope = ["全天时间","0–100% 电量","0–12 位密码","当前文本"][slot]
+            let small = fit.width > field.width || fit.height > field.height
+            let size = "\(fit.width)×\(fit.height) px"
+            Text("\(scope)需要 \(size)")
+                .font(.caption.monospacedDigit()).foregroundStyle(small ? Color.orange : .secondary)
+            if let box = fit.fitted(field,on:display,anchor:anchor) {
+                if box.width != field.width || box.height != field.height {
+                    Picker("保留位置",selection:$anchor) {
+                        ForEach(FieldAnchor.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+                    }.pickerStyle(.segmented).help("调整宽度时尽量保持左侧、中心或右侧位置，超出屏幕时向内移动")
+                    Button("适配至 \(size)") { apply(box) }
+                        .help("调整字段宽高，可能缩小原有留白。调整后请检查字段重叠。")
+                }
+            } else {
+                Text("当前屏幕放不下，请缩短内容或调整显示方案。")
+                    .font(.caption).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)
+            }
+        }
     }
 }
 #endif

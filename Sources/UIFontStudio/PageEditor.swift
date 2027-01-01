@@ -697,10 +697,11 @@ struct PageEditor: View {
             }
             Toggle("画布预览样例",isOn:$liveSamples)
             if sampling && project.page.fields.contains(where: { $0.enabled }) {
-                FieldSamples(values:$samples,slot:slot,enabled:field.enabled,
+                FieldSamples(values:$samples,slot:slot,field:field,display:panel,
+                             fit:samples.fieldFit(slot,assets:project.assets),
                              warnings:warnings + page.fieldOverlapWarnings,
                              expansion:project.page.expandedField(slot,values:samples,assets:project.assets),
-                             apply:{ value.wrappedValue = $0 })
+                             apply:{ value.wrappedValue = $0 }).id(slot).disabled(fieldDrag != nil)
             }
             Divider()
             let actions = project.actionBindings
