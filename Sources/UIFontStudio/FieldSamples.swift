@@ -4,7 +4,7 @@ import UIResourceCore
 
 struct FieldSamples: View {
     @Binding var values: PreviewValues
-    let assets: [Asset]
+    @Binding var project: StudioProject
     @State private var editingList = false
     let slot: Int
     let field: LiveField
@@ -41,7 +41,7 @@ struct FieldSamples: View {
                         }
                         Button("样例列表") { editingList = true }
                     }.sheet(isPresented:$editingList) {
-                        LabelSamplesView(values:$values,assets:assets,field:field)
+                        LabelSamplesView(values:$values,project:$project,field:field)
                     }
                 }
             }

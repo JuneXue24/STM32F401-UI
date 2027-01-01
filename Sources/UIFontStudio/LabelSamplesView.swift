@@ -6,7 +6,9 @@ import UIResourceCore
 
 struct LabelSamplesView: View {
     @Binding var values: PreviewValues
-    let assets: [Asset]
+    @Binding var project: StudioProject
+    @State private var staged: StudioProject?
+    private var assets: [Asset] { (staged ?? project).assets }
     let field: LiveField
     @State private var text: String
     @State private var error = ""
@@ -14,9 +16,9 @@ struct LabelSamplesView: View {
     @State private var copied = ""
     @Environment(\.dismiss) private var dismiss
 
-    init(values: Binding<PreviewValues>, assets: [Asset], field: LiveField) {
+    init(values: Binding<PreviewValues>, project: Binding<StudioProject>, field: LiveField) {
         _values = values
-        self.assets = assets
+        _project = project
         self.field = field
         _text = State(initialValue:values.wrappedValue.labels.joined(separator:"\n"))
     }
@@ -99,8 +101,21 @@ struct LabelSamplesView: View {
                 Text("覆盖全部用字的自定义槽：" + coverage.completeFontSlots.map(String.init).joined(separator:"、"))
                     .lineLimit(2).font(.caption)
             }
-            Text("自定义字体槽需包含全部用字，运行时不会自动回退到默认字库。")
+            if let slot = draft.labelFontSlot, !coverage.missing.isEmpty {
+                Button("补齐 \(coverage.missing.count) 个缺字") {
+                    do {
+                        var batch = project
+                        _ = try GlyphRenderer.fill(draft,in:&batch)
+                        staged = batch
+                        copied = ""
+                    } catch { self.error = error.localizedDescription }
+                }.buttonStyle(.borderedProminent)
+                Text("槽 \(slot) · \(project.faces[slot].name) · 仅新增，保留已有字形")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if draft.labelFontSlot == nil && !coverage.missing.isEmpty {
+                Text("要自动补字，请先在「全工程文本字体」中选择自定义槽。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }
             HStack {
                 Button("复制缺字") { copy(coverage.missingCharacters,title:"缺字") }
                     .disabled(coverage.missing.isEmpty)
@@ -151,15 +166,20 @@ struct LabelSamplesView: View {
                 }.frame(width:270,alignment:.leading)
             }
             HStack {
-                Text("所有页面共用此列表。样例不会随工程保存。").font(.caption).foregroundStyle(.secondary)
+                Text(staged == nil ? "所有页面共用此列表。样例不会随工程保存。" : "待添加 \(assets.count - project.assets.count) 个字形。修改样例将重置补字预览。").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("应用样例") { if let list { values = list; dismiss() } }
+                Button(staged == nil ? "应用样例" : "应用样例和字形") {
+                    guard let list else { return }
+                    if let staged { project = staged }
+                    values = list
+                    dismiss()
+                }
                     .buttonStyle(.borderedProminent).disabled(list == nil)
             }
         }.padding(22).frame(width:680,height:470).tint(.pink)
-            .onChange(of:text) { copied = "" }
-            .alert("样例文件",isPresented:Binding(get:{ !error.isEmpty },set:{ if !$0 { error = "" } })) {
+            .onChange(of:text) { copied = ""; staged = nil }
+            .alert("动态文本样例",isPresented:Binding(get:{ !error.isEmpty },set:{ if !$0 { error = "" } })) {
                 Button("好") { error = "" }
             } message: { Text(error) }
     }

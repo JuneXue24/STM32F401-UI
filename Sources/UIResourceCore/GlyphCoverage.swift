@@ -57,3 +57,37 @@ public extension PreviewValues {
                              completeFontSlots:full,allCharacters:characters)
     }
 }
+
+public enum GlyphFillError: LocalizedError {
+    case invalidSample(Int)
+    public var errorDescription: String? {
+        switch self {
+        case .invalidSample(let index):
+            return "请先修改第 \(index) 条样例，每条需有 1 至 16 个码点且不能包含 U+0000。"
+        }
+    }
+}
+
+public extension StudioProject {
+    /// Generate only missing scalars in the active face. Commit the entire batch or none.
+    mutating func fillLabelGlyphs(_ input: PreviewValues,
+                                  render: (Unicode.Scalar) throws -> (Raster, UInt16)) throws -> Int {
+        guard let slot = labelFontSlot else { throw ProjectError.invalid }
+        for (index,label) in input.labels.enumerated() {
+            guard !label.isEmpty, !label.utf8.contains(0), label.unicodeScalars.prefix(17).count <= 16 else {
+                throw GlyphFillError.invalidSample(index + 1)
+            }
+        }
+        let face = faces[slot]
+        let missing = previewValues(input).glyphCoverage(assets:assets).missing
+        var batch = self
+        for item in missing {
+            guard let scalar = Unicode.Scalar(item.scalar) else { throw ProjectError.invalid }
+            let (raster,advance) = try render(scalar)
+            let id = try batch.setGlyph(scalar,font:face.name,size:face.size,raster:raster,advance:advance)
+            guard Int((id >> 21) & 511) == slot else { throw ProjectError.invalid }
+        }
+        self = batch
+        return missing.count
+    }
+}

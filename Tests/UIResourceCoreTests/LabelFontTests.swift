@@ -64,4 +64,51 @@ final class LabelFontTests: XCTestCase {
         XCTAssertEqual(c,try p.pageCode(header:false))
         XCTAssertEqual(p.auditFields(values:v).issueCount,1)
     }
+
+    func testFillPreservesExistingGlyphAndUsesActiveSlot() throws {
+        var p = try example()
+        var values = PreviewValues()
+        try values.loadLabels(Data("ABA\n中B".utf8))
+        let initial = p.assets
+        var calls = [Unicode.Scalar]()
+        let count = try p.fillLabelGlyphs(values) { scalar in
+            calls.append(scalar)
+            return (Raster(4,6,background:.white),5)
+        }
+        XCTAssertEqual(count,2)
+        XCTAssertEqual(calls,["B","中"])
+        let saved = try StudioProject(data:p.encoded())
+        XCTAssertEqual(saved.assets.count,initial.count + 2)
+        let original = try XCTUnwrap(saved.assets.first { $0.id == 0x40200041 })
+        XCTAssertEqual(original.advance,7)
+        XCTAssertEqual(original.raster.width,5)
+        XCTAssertTrue(saved.previewValues(values).glyphCoverage(assets:saved.assets).missing.isEmpty)
+        XCTAssertEqual(try p.fillLabelGlyphs(values) { _ in throw ProjectError.invalid },0)
+    }
+
+    func testFillRollsBackAfterPartialRender() throws {
+        var p = try example()
+        let ids = p.assets.map(\.id)
+        var values = PreviewValues()
+        values.label = "BCD"
+        XCTAssertThrowsError(try p.fillLabelGlyphs(values) { scalar in
+            if scalar == "C" { throw ProjectError.capacity }
+            return (Raster(4,6,background:.white),5)
+        })
+        XCTAssertEqual(p.assets.map(\.id),ids)
+        XCTAssertEqual(p.labelFontSlot,1)
+    }
+
+    func testFillRejectsInvalidSamplesAndDefaultBeforeRendering() throws {
+        var p = try example()
+        var values = PreviewValues()
+        for label in ["", "B\u{0}", String(repeating:"中",count:17), "AB"] {
+            if label == "AB" { p.selectLabelFont(nil) }
+            values.label = label
+            XCTAssertThrowsError(try p.fillLabelGlyphs(values) { _ in
+                XCTFail("Unexpected render")
+                throw ProjectError.invalid
+            })
+        }
+    }
 }

@@ -403,10 +403,28 @@ struct Studio: View {
         } catch { status = error.localizedDescription }
     }
     private func importImages(){let p=NSOpenPanel();p.allowedContentTypes=[.png,.jpeg,.bmp,.tiff,.svg];p.allowsMultipleSelection=true;guard p.runModal() == .OK else{return};var batch = project;var n=0;for url in p.urls{guard let im=NSImage(contentsOf:url),let cg=im.cgImage(forProposedRect:nil,context:nil,hints:nil)else{continue};let s=Double(project.imageSize)/Double(max(cg.width,cg.height));let w=max(1,Int(Double(cg.width)*s)),h=max(1,Int(Double(cg.height)*s));if let r=Raster.from(cg,width:w,height:h){do { focus = try batch.add(name:url.deletingPathExtension().lastPathComponent,category:"导入图片",kind:.image,raster:r); n+=1 } catch {status=error.localizedDescription;return}}};project=batch;search="";category="导入图片";status="导入 \(n) / \(p.urls.count) 张图片"}
-    private func makeGlyphs(){let scalars=Array(Set(project.chars.unicodeScalars)).sorted{$0.value<$1.value};guard scalars.count<=2048 else{status="字形数量超过 2048";return};let size=CGFloat(project.glyphSize);let font:NSFont;if project.fontName.isEmpty{font=NSFont.systemFont(ofSize:size)}else{guard let f=NSFont(name:project.fontName,size:size)else{status="字体未找到";return};font=f};var batch = project;var n=0;for sc in scalars where sc.value>=32 && sc.value != 127 {let t=NSAttributedString(string:String(sc),attributes:[.font:font,.foregroundColor:NSColor.white]);let width=max(project.glyphSize,Int(ceil(t.size().width))+4),height=project.glyphSize*2;let im=NSImage(size:NSSize(width:CGFloat(width),height:CGFloat(height)),flipped:false){_ in t.draw(at:NSPoint(x:2,y:CGFloat(height)-ceil(t.size().height)-2));return true};guard let cg=im.cgImage(forProposedRect:nil,context:nil,hints:nil),let r=Raster.from(cg,width:width,height:height,mask:true)else{continue};do {
-            focus = try batch.setGlyph(sc,font:font.fontName,size:project.glyphSize,raster:r,
-                                       advance:UInt16(min(65535,Int(ceil(t.size().width))+2)))
-        } catch { status=error.localizedDescription;return };n+=1};project=batch;search="";category="Unicode 字库";status="已生成/更新 \(n) 个字形（仅更新同字体、同字号的同码位）"}
+    private func makeGlyphs() {
+        let scalars = Set(project.chars.unicodeScalars).sorted { $0.value < $1.value }
+        guard scalars.count <= 2048 else { status = "字形数量超过 2048"; return }
+        let size = CGFloat(project.glyphSize)
+        guard let font = project.fontName.isEmpty ? NSFont.systemFont(ofSize:size) : NSFont(name:project.fontName,size:size)
+        else { status = "字体未找到"; return }
+        var batch = project
+        var last = focus
+        var count = 0
+        do {
+            for scalar in scalars where scalar.value >= 32 && scalar.value != 127 {
+                let (raster,advance) = try GlyphRenderer.render(scalar,font:font)
+                last = try batch.setGlyph(scalar,font:font.fontName,size:project.glyphSize,raster:raster,advance:advance)
+                count += 1
+            }
+        } catch { status = error.localizedDescription; return }
+        project = batch
+        focus = last
+        search = ""
+        category = "Unicode 字库"
+        status = "已生成/更新 \(count) 个字形（仅更新同字体、同字号的同码位）"
+    }
     private func exportPNG(_ a:Asset){let p=NSSavePanel();p.allowedContentTypes=[.png];p.nameFieldStringValue=a.name+".png";guard p.runModal() == .OK,let u=p.url,let cg=a.raster.cgImage,let d=NSBitmapImageRep(cgImage:cg).representation(using:.png,properties:[:])else{return};do{try d.write(to:u,options:.atomic);status="PNG 已导出"}catch{status=error.localizedDescription}}
     @MainActor private func exportRuntime(values:PreviewValues) {
         guard !exporting,partition > 0 else { return }

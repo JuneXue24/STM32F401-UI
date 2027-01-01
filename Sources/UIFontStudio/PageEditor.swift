@@ -744,7 +744,7 @@ struct PageEditor: View {
             }
             Toggle("画布预览样例",isOn:$liveSamples)
             if sampling && project.page.fields.contains(where: { $0.enabled }) {
-                FieldSamples(values:sampleBinding,assets:project.assets,slot:slot,field:field,display:panel,
+                FieldSamples(values:sampleBinding,project:$project,slot:slot,field:field,display:panel,
                              fit:samples.fieldFit(slot,assets:project.assets),
                              warnings:warnings + page.fieldOverlapWarnings,
                              expansion:project.page.expandedField(slot,values:samples,assets:project.assets),
