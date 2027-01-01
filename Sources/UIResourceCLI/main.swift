@@ -2,7 +2,13 @@ import Foundation
 import UIResourceCore
 let args=CommandLine.arguments
  do {
-if args.count == 4 && args[1] == "runtime" {
+if args.count == 3 && args[1] == "check-fields" {
+    let project = try StudioProject(data:Data(contentsOf:URL(fileURLWithPath:args[2])))
+    let audit = project.auditFields(values:PreviewValues())
+    FileHandle.standardOutput.write(try audit.reportData())
+    FileHandle.standardOutput.write(Data([10]))
+    if audit.issueCount > 0 { exit(3) }
+} else if args.count == 4 && args[1] == "runtime" {
     let project = try StudioProject(data:Data(contentsOf:URL(fileURLWithPath:args[2])))
     let report = try project.exportRuntime(to:URL(fileURLWithPath:args[3],isDirectory:true))
     print("UIF2 runtime: \(report.totalBytes) bytes")
@@ -25,4 +31,4 @@ if args.count == 4 && args[1] == "runtime" {
     print("RGB565 page: \(m.totalBytes) bytes")
 } else if args.count==3 && args[1]=="verify" {try Pack.verify(Data(contentsOf:URL(fileURLWithPath:args[2])));print("UIF valid")}
 else if args.count==3 && args[1]=="export" {let m=try Pack.export(Catalog.all(),to:URL(fileURLWithPath:args[2],isDirectory:true));print("\(m.entries.count) resources, \(m.totalBytes) bytes / \(m.capacity)")}
-else{print("Usage: uiresource runtime <project> <new-directory> | movie [project] <directory> | export/compact <directory> | verify <bin> | page/pages <project> <directory>");exit(2)}}catch{print(error.localizedDescription);exit(1)}
+else{print("Usage: uiresource check-fields <project> | runtime <project> <new-directory> | movie [project] <directory> | export/compact <directory> | verify <bin> | page/pages <project> <directory>");exit(2)}}catch{print(error.localizedDescription);exit(1)}

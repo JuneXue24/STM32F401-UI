@@ -1,8 +1,12 @@
-public struct FieldReview: Identifiable, Sendable {
+import Foundation
+
+public struct FieldReview: Identifiable, Sendable, Encodable {
     public let pageID: UInt32
     public let title: String
     public let slot: Int
     public let field: LiveField
+    public let rgb565: UInt16?
+    public let requiredWidth, requiredHeight: Int?
     public let messages: [String]
     public let expansion: LiveField?
     public var id: String { "\(pageID)-\(slot)" }
@@ -31,11 +35,16 @@ public extension StudioProject {
         var rows = [FieldReview]()
         for sheet in sheets {
             let boxes = sheet.content.fields
+            let palette = sheet.content.palette
             let enabled = boxes.indices.filter { boxes[$0].enabled }
             var proposed = boxes
             var reasons = Array(repeating:[String](),count:boxes.count)
             var changes = Set<Int>()
             for i in enabled {
+                guard palette.indices.contains(boxes[i].color), boxes[i].color != 0 else {
+                    reasons[i].append("无效的字段颜色")
+                    continue
+                }
                 let fit = fits[i]
                 if let problem = fit.problem {
                     reasons[i].append(problem)
@@ -72,6 +81,9 @@ public extension StudioProject {
                 let expansion = changes.contains(i) && !blocked ? proposed[i] : nil
                 if let expansion { updated.fields[i] = expansion }
                 rows.append(FieldReview(pageID:sheet.id,title:sheet.title,slot:i,field:boxes[i],
+                                        rgb565:palette.indices.contains(boxes[i].color) ? palette[boxes[i].color].rgb565 : nil,
+                                        requiredWidth:fits[i].problem == nil ? fits[i].width : nil,
+                                        requiredHeight:fits[i].problem == nil ? fits[i].height : nil,
                                         messages:reasons[i],expansion:expansion))
             }
             if !changes.isEmpty {
@@ -81,5 +93,23 @@ public extension StudioProject {
         }
         result.selectPage(active)
         return FieldAudit(rows:rows,expandedProject:result)
+    }
+}
+
+public extension FieldAudit {
+    private struct Report: Encodable {
+        let version = 1
+        let screenWidth, screenHeight, pageCount, fieldCount, issueCount, expansionCount: Int
+        let scope = ["全天时间","0–100% 电量","0–12 位密码","当前文本样例"]
+        let fields: [FieldReview]
+    }
+
+    func reportData() throws -> Data {
+        let panel = expandedProject.display
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
+        return try encoder.encode(Report(screenWidth:panel.width,screenHeight:panel.height,
+                                         pageCount:expandedProject.sheets.count,fieldCount:rows.count,
+                                         issueCount:issueCount,expansionCount:expansionCount,fields:rows))
     }
 }

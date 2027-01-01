@@ -5,6 +5,8 @@ import UIResourceCore
 struct FieldAuditView: View {
     @Binding var project: StudioProject
     let values: PreviewValues
+    let exportReview: Bool
+    let proceed: () -> Void
     let locate: (UInt32,Int) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var issuesOnly = true
@@ -38,7 +40,7 @@ struct FieldAuditView: View {
         let visible = report.rows.filter { !issuesOnly || !$0.messages.isEmpty }
         VStack(alignment:.leading,spacing:14) {
             HStack {
-                Text("动态字段检查").font(.title2.bold())
+                Text(exportReview ? "STM32 导出前检查" : "动态字段检查").font(.title2.bold())
                 Spacer()
                 Toggle("只看问题",isOn:$issuesOnly).toggleStyle(.switch).controlSize(.small)
             }
@@ -68,11 +70,19 @@ struct FieldAuditView: View {
             HStack {
                 if applied > 0 { Text("已扩展 \(applied) 个字段").foregroundStyle(.green) }
                 Spacer()
-                Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("扩展 \(report.expansionCount) 个字段") {
-                    applied = report.expansionCount
-                    project = report.expandedProject
-                }.buttonStyle(.borderedProminent).disabled(report.expansionCount == 0)
+                Button(exportReview ? "返回编辑" : "关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+                if exportReview {
+                    Button(report.issueCount > 0 ? "保留问题并导出" : "继续导出") {
+                        proceed()
+                        dismiss()
+                    }
+                }
+                if report.expansionCount > 0 {
+                    Button("扩展 \(report.expansionCount) 个字段") {
+                        applied = report.expansionCount
+                        project = report.expandedProject
+                    }.buttonStyle(.borderedProminent)
+                }
             }
         }.padding(22).frame(width:680,height:480).tint(.pink)
     }

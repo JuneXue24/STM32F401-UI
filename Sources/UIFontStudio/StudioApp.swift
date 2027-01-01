@@ -60,7 +60,7 @@ struct Studio: View {
         } else if animating {
             MovieStudio(project:$project,open:$animating)
         } else if editing {
-            PageEditor(project:$project, editing:$editing, compact:$compact, export:{ exportPack(pageOnly:true) }, exportAll:{ exportPack(allPages:true) }, runtime:{ exportRuntime() },
+            PageEditor(project:$project, editing:$editing, compact:$compact, export:{ exportPack(pageOnly:true) }, exportAll:{ exportPack(allPages:true) }, runtime:{ exportRuntime(values:$0) },
                        png:{
                            do { exportPNG(try project.pageAsset()) }
                            catch { status = error.localizedDescription }
@@ -408,7 +408,7 @@ struct Studio: View {
                                        advance:UInt16(min(65535,Int(ceil(t.size().width))+2)))
         } catch { status=error.localizedDescription;return };n+=1};project=batch;search="";category="Unicode 字库";status="已生成/更新 \(n) 个字形（仅更新同字体、同字号的同码位）"}
     private func exportPNG(_ a:Asset){let p=NSSavePanel();p.allowedContentTypes=[.png];p.nameFieldStringValue=a.name+".png";guard p.runModal() == .OK,let u=p.url,let cg=a.raster.cgImage,let d=NSBitmapImageRep(cgImage:cg).representation(using:.png,properties:[:])else{return};do{try d.write(to:u,options:.atomic);status="PNG 已导出"}catch{status=error.localizedDescription}}
-    @MainActor private func exportRuntime() {
+    @MainActor private func exportRuntime(values:PreviewValues) {
         guard !exporting,partition > 0 else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -423,9 +423,9 @@ struct Studio: View {
             defer { exporting = false }
             do {
                 let size = try await Task.detached(priority:.userInitiated) {
-                    try frozen.exportRuntime(to:target).totalBytes
+                    try frozen.exportRuntime(to:target,values:values).totalBytes
                 }.value
-                status = "已生成 C99 运行时及 \(size.formatted()) B 资源包"
+                status = "已生成 C99 运行时、字段检查报告及 \(size.formatted()) B 资源包"
                 NSWorkspace.shared.activateFileViewerSelecting([target])
             } catch { status=error.localizedDescription }
         }

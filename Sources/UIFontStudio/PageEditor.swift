@@ -9,9 +9,14 @@ struct PageEditor: View {
     @Binding var compact: Bool
     let export: () -> Void
     let exportAll: () -> Void
-    let runtime: () -> Void
+    let runtime: (PreviewValues) -> Void
     @State private var showingTheme = false
-    @State private var reviewingFields = false
+    private enum ReviewMode: Int, Identifiable {
+        case manual, export
+        var id: Int { rawValue }
+    }
+    @State private var reviewingFields: ReviewMode?
+    @State private var exportAfterReview = false
     @State private var testingBoard = false
     @State private var selectedField = 0
     @State private var guides = true
@@ -92,7 +97,7 @@ struct PageEditor: View {
                 }.controlSize(.small).disabled(draft != nil)
                 CanvasWorkspace(panel: panel, camera: $camera, guides: $referenceLines,
                                 metrics: dragMetrics, snapping: snapping,
-                                busy: reviewingFields || fieldDrag != nil || showingTheme || managing || textRequest != nil || draft != nil || box != nil || previewing || settings || componentsOpen,
+                                busy: reviewingFields != nil || fieldDrag != nil || showingTheme || managing || textRequest != nil || draft != nil || box != nil || previewing || settings || componentsOpen,
                                 content: artboard(rendered?.image))
                 HStack {
                     Text(panel.label + "  ·  RGB565").monospacedDigit()
@@ -144,8 +149,13 @@ struct PageEditor: View {
                 mode = 0
             }
         }
-        .sheet(isPresented:$reviewingFields) {
-            FieldAuditView(project:$project,values:samples) { id, slot in
+        .sheet(item:$reviewingFields,onDismiss:{
+            let proceed = exportAfterReview
+            exportAfterReview = false
+            if proceed { runtime(samples) }
+        }) { review in
+            FieldAuditView(project:$project,values:samples,exportReview:review == .export,
+                           proceed:{ exportAfterReview = true }) { id, slot in
                 if project.active != id { project.selectPage(id) }
                 selectedField = slot
                 liveSamples = true
@@ -676,7 +686,7 @@ struct PageEditor: View {
             HStack {
                 Text("STM32 动态字段").font(.headline)
                 Spacer()
-                Button("检查全部页面") { reviewingFields = true }
+                Button("检查全部页面") { reviewingFields = .manual }
                     .controlSize(.small).disabled(busy || draft != nil || fieldDrag != nil || box != nil)
             }
             Picker("字段",selection:$selectedField) {
@@ -747,8 +757,14 @@ struct PageEditor: View {
             if actions.contains(where:{ $0.kind == "keypad" }) {
                 Text("键盘确认需接入业务验证回调。未接入时不会跳转。").font(.caption).foregroundStyle(.orange)
             }
-            Button("生成 STM32 工程文件",action:runtime)
-                .buttonStyle(.borderedProminent).disabled(busy || project.partition == 0)
+            Button("生成 STM32 工程文件") {
+                if project.auditFields(values:samples).issueCount > 0 {
+                    reviewingFields = .export
+                } else {
+                    runtime(samples)
+                }
+            }.buttonStyle(.borderedProminent)
+                .disabled(busy || project.partition == 0 || draft != nil || fieldDrag != nil || box != nil)
             Text("含所有页面、字形、按键映射和 C99 运行时。静态导出不含交互逻辑。")
                 .font(.caption).foregroundStyle(.secondary)
         }.controlSize(.small)

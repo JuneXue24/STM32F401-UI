@@ -1,7 +1,7 @@
 import Foundation
 
 /// Temporary inputs for the default font in ui_runtime.c. Never serialized.
-public struct PreviewValues {
+public struct PreviewValues: Sendable {
     public var hour = 9
     public var minute = 41
     public var battery = 86

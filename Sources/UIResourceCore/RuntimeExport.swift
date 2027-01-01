@@ -40,7 +40,7 @@ public extension StudioProject {
         return Data(bytes.prefix(Int(length)).map { UInt8(bitPattern:$0) })
     }
 
-    func exportRuntime(to target:URL) throws -> PackManifest {
+    func exportRuntime(to target:URL, values: PreviewValues = PreviewValues()) throws -> PackManifest {
         guard let base = UInt32(baseHex,radix:16), partition > 0 else { throw ProjectError.invalid }
         let fm = FileManager.default
         guard !fm.fileExists(atPath:target.path) else { throw CocoaError(.fileWriteFileExists) }
@@ -55,6 +55,7 @@ public extension StudioProject {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
         try encoder.encode(fontIndex(for:report)).write(to:temp.appendingPathComponent("ui_fonts.json"))
+        try auditFields(values:values).reportData().write(to:temp.appendingPathComponent("ui_field_audit.json"))
         try writeActions(to:temp)
         try writeSmartLock(to:temp)
         try Self.copyFirmware(["Actions.md","ui_actions.h","ui_actions_impl.inc","ui_runtime.h","ui_runtime.c","ui_pack.h","ui_pack.c",
