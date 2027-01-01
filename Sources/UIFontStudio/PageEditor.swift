@@ -11,6 +11,7 @@ struct PageEditor: View {
     let exportAll: () -> Void
     let runtime: () -> Void
     @State private var showingTheme = false
+    @State private var reviewingFields = false
     @State private var testingBoard = false
     @State private var selectedField = 0
     @State private var guides = true
@@ -91,7 +92,7 @@ struct PageEditor: View {
                 }.controlSize(.small).disabled(draft != nil)
                 CanvasWorkspace(panel: panel, camera: $camera, guides: $referenceLines,
                                 metrics: dragMetrics, snapping: snapping,
-                                busy: fieldDrag != nil || showingTheme || managing || textRequest != nil || draft != nil || box != nil || previewing || settings || componentsOpen,
+                                busy: reviewingFields || fieldDrag != nil || showingTheme || managing || textRequest != nil || draft != nil || box != nil || previewing || settings || componentsOpen,
                                 content: artboard(rendered?.image))
                 HStack {
                     Text(panel.label + "  ·  RGB565").monospacedDigit()
@@ -140,6 +141,16 @@ struct PageEditor: View {
             TextComposer(project:project,layer:layer) { updated,id in
                 project = updated
                 selectedIDs = [id]
+                mode = 0
+            }
+        }
+        .sheet(isPresented:$reviewingFields) {
+            FieldAuditView(project:$project,values:samples) { id, slot in
+                if project.active != id { project.selectPage(id) }
+                selectedField = slot
+                liveSamples = true
+                section = 2
+                editFields = true
                 mode = 0
             }
         }
@@ -662,7 +673,12 @@ struct PageEditor: View {
             project.page.fields[slot] = adjusted
         })
         return VStack(alignment:.leading,spacing:9) {
-            Text("STM32 动态字段").font(.headline)
+            HStack {
+                Text("STM32 动态字段").font(.headline)
+                Spacer()
+                Button("检查全部页面") { reviewingFields = true }
+                    .controlSize(.small).disabled(busy || draft != nil || fieldDrag != nil || box != nil)
+            }
             Picker("字段",selection:$selectedField) {
                 ForEach(0..<4,id:\.self) { i in Text(LiveField.titles[i]).tag(i) }
             }

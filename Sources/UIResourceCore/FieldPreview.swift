@@ -112,9 +112,7 @@ public extension StudioPage {
             let a = boxes[i]
             for j in 0..<i where boxes[j].enabled {
                 let b = boxes[j]
-                let w = min(a.x+a.width,b.x+b.width) - max(a.x,b.x)
-                let h = min(a.y+a.height,b.y+b.height) - max(a.y,b.y)
-                if w > 0 && h > 0 {
+                if let (w,h) = a.overlap(with:b) {
                     warnings.append("\(LiveField.titles[j])与\(LiveField.titles[i])字段框重叠 \(w)×\(h) px")
                 }
             }
