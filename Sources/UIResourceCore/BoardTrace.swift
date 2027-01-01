@@ -19,7 +19,7 @@ public struct BoardTrace {
 
         public func image(in project: StudioProject) throws -> Raster {
             guard let page = project.sheets.first(where:{ $0.id == destination }) else { throw ProjectError.invalid }
-            return try page.content.preview(project.assets,values:values,session:session).image
+            return try page.content.preview(project.assets,values:project.previewValues(values),session:session).image
         }
     }
 

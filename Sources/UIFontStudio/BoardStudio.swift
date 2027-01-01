@@ -144,7 +144,7 @@ struct BoardStudio: View {
 
     private func simulator(_ keys: [SmartLockKey]) -> some View {
         VStack(spacing:10) {
-            if let result = try? draft.page.preview(draft.assets,values:values,session:session) {
+            if let result = try? draft.page.preview(draft.assets,values:draft.previewValues(values),session:session) {
                 ZStack {
                     Thumb(raster:result.image).frame(width:240,height:240).background(.black)
                         .id(draft.active).transition(.opacity)

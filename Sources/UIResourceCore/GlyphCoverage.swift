@@ -14,6 +14,7 @@ public struct GlyphCoverage: Encodable, Sendable {
         public var character: String { Unicode.Scalar(scalar).map(String.init) ?? "" }
     }
 
+    public let labelFontSlot: Int?
     public let sampleCount: Int
     public let missing: [Missing]
     public let uniqueCount: Int
@@ -23,7 +24,7 @@ public struct GlyphCoverage: Encodable, Sendable {
 
     // Only the explicit copy action returns the complete character inventory.
     private enum CodingKeys: String, CodingKey {
-        case sampleCount, missing, uniqueCount, completeFontSlots
+        case labelFontSlot, sampleCount, missing, uniqueCount, completeFontSlots
     }
 }
 
@@ -47,12 +48,12 @@ public extension PreviewValues {
             }
         }
         let missing = order.compactMap { cp -> GlyphCoverage.Missing? in
-            guard !ids.contains(defaultGlyphID(cp)), let samples = uses[cp] else { return nil }
+            guard !ids.contains(glyphID(cp,field:3)), let samples = uses[cp] else { return nil }
             return GlyphCoverage.Missing(scalar:cp,samples:samples)
         }
         let full = slots.compactMap { $0.value == order.count ? $0.key : nil }.sorted()
         let characters = String(String.UnicodeScalarView(order.compactMap(Unicode.Scalar.init)))
-        return GlyphCoverage(sampleCount:labels.count,missing:missing,uniqueCount:order.count,
+        return GlyphCoverage(labelFontSlot:labelFontSlot,sampleCount:labels.count,missing:missing,uniqueCount:order.count,
                              completeFontSlots:full,allCharacters:characters)
     }
 }

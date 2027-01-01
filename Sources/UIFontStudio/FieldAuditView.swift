@@ -65,7 +65,7 @@ struct FieldAuditView: View {
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
                 .background(.quaternary.opacity(0.45),in:RoundedRectangle(cornerRadius:14))
-            Text("时间、电量和密码按完整范围检查，动态文本共用 \(values.labels.count) 条样例。仅检查默认字库和字段框，扩展后请复查底图和文字对比度。")
+            Text("时间、电量和密码按完整范围检查，动态文本共用 \(values.labels.count) 条样例。按工程字体检查字段框，扩展后请复查底图和文字对比度。")
                 .font(.caption).foregroundStyle(.secondary).lineLimit(3)
             HStack {
                 if applied > 0 { Text("已扩展 \(applied) 个字段").foregroundStyle(.green) }

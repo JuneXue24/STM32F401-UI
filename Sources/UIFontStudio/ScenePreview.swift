@@ -38,7 +38,7 @@ struct ScenePreview: View {
                 Text(project.display.label).monospacedDigit()
                 Button("完成") { dismiss() }.studioAction().keyboardShortcut(.cancelAction)
             }
-            if let result = try? sheet.content.preview(project.assets, values: dynamic ? values : nil, session:session) {
+            if let result = try? sheet.content.preview(project.assets, values: dynamic ? project.previewValues(values) : nil, session:session) {
                 let raster = result.image
                 let scale = min(1.5, 360 / CGFloat(raster.height))
                 Thumb(raster:raster)
@@ -88,7 +88,7 @@ struct ScenePreview: View {
                         }
                     }.monospacedDigit()
                     if fields[3].enabled {
-                        TextField("动态文本（默认字库）", text: $values.label)
+                        TextField("动态文本", text: $values.label)
                     }
                 }
             } else {

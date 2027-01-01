@@ -13,7 +13,7 @@ func samples(after count: Int) throws -> PreviewValues {
 do {
 if args.count == 5 && args[1] == "check-glyphs" && args[3] == "--labels" {
     let project = try StudioProject(data:Data(contentsOf:URL(fileURLWithPath:args[2])))
-    let coverage = try samples(after:3).glyphCoverage(assets:project.assets)
+    let coverage = try project.previewValues(samples(after:3)).glyphCoverage(assets:project.assets)
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
     FileHandle.standardOutput.write(try encoder.encode(coverage))
@@ -29,14 +29,6 @@ if args.count == 5 && args[1] == "check-glyphs" && args[3] == "--labels" {
     let project = try StudioProject(data:Data(contentsOf:URL(fileURLWithPath:args[2])))
     let report = try project.exportRuntime(to:URL(fileURLWithPath:args[3],isDirectory:true),values:samples(after:4))
     print("UIF2 runtime: \(report.totalBytes) bytes")
-} else if args.count == 5 && args[1] == "check-glyphs" && args[3] == "--labels" {
-    let project = try StudioProject(data:Data(contentsOf:URL(fileURLWithPath:args[2])))
-    let coverage = try samples(after:3).glyphCoverage(assets:project.assets)
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
-    FileHandle.standardOutput.write(try encoder.encode(coverage))
-    FileHandle.standardOutput.write(Data([10]))
-    if !coverage.missing.isEmpty { exit(3) }
 } else if (args.count == 3 || args.count == 4) && args[1] == "movie" {
     var p = StudioProject()
     if args.count == 4 {

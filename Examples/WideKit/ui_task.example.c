@@ -4,6 +4,9 @@
 #include "task.h"
 #include "queue.h"
 #include "ui_task.example.h"
+#ifndef UI_LABEL_FONT_SLOT
+#define UI_LABEL_FONT_SLOT UI_FONT_DEFAULT
+#endif
 static QueueHandle_t events;
 static ui_rt_t ui;
 extern void board_ui_error(int error);
@@ -28,7 +31,7 @@ static int dispatch(ui_event_t *e) {
     case EVT_TIME:return ui_rt_time(&ui,e->a,e->b);
     case EVT_POWER:return ui_rt_battery(&ui,e->a);
     case EVT_PIN_LENGTH:return ui_rt_pin(&ui,e->a);
-    case EVT_TEXT:e->text[64]=0;return ui_rt_label(&ui,e->text,UI_FONT_DEFAULT);
+    case EVT_TEXT:e->text[64]=0;return ui_rt_label(&ui,e->text,UI_LABEL_FONT_SLOT);
     default:return UI_BAD;
     }
 }

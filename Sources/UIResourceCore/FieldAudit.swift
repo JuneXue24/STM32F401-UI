@@ -29,7 +29,8 @@ extension LiveField {
 }
 
 public extension StudioProject {
-    func auditFields(values: PreviewValues) -> FieldAudit {
+    func auditFields(values input: PreviewValues) -> FieldAudit {
+        let values = previewValues(input)
         let catalog = assets
         let fits = LiveField.titles.indices.map { values.fieldFit($0,assets:catalog) }
         let labels = values.labels.count > 1 ? values.labelFits(assets:catalog) : []
@@ -106,6 +107,7 @@ public extension FieldAudit {
     private struct Report: Encodable {
         let version = 1
         let screenWidth, screenHeight, pageCount, fieldCount, issueCount, expansionCount: Int
+        let labelFontSlot: Int?
         let labelSampleCount: Int
         let scope = ["全天时间","0–100% 电量","0–12 位密码","动态文本样例"]
         let fields: [FieldReview]
@@ -117,6 +119,6 @@ public extension FieldAudit {
         encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
         return try encoder.encode(Report(screenWidth:panel.width,screenHeight:panel.height,
                                          pageCount:expandedProject.sheets.count,fieldCount:rows.count,
-                                         issueCount:issueCount,expansionCount:expansionCount,labelSampleCount:labelSampleCount,fields:rows))
+                                         issueCount:issueCount,expansionCount:expansionCount,labelFontSlot:expandedProject.labelFontSlot,labelSampleCount:labelSampleCount,fields:rows))
     }
 }

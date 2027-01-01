@@ -75,10 +75,10 @@ public extension PreviewValues {
                 for scalar in text.unicodeScalars {
                     let cp = scalar.value
                     if metrics[cp] == nil {
-                        let id = defaultGlyphID(cp)
+                        let id = glyphID(cp,field:index)
                         let match = glyphs == nil ? assets.first(where:{ $0.id == id && $0.kind == .glyph }) : glyphs?[id]
                         guard let glyph = match else {
-                            return invalid("缺少默认字形 " + String(format:"U+%04X",cp))
+                            return invalid(missingGlyph(cp,field:index))
                         }
                         let mask = glyph.raster
                         metrics[cp] = (mask.width,mask.height,glyph.advance == 0 ? mask.width : Int(glyph.advance))

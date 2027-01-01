@@ -24,7 +24,11 @@ struct PageEditor: View {
     @State private var fieldDrag: FieldDrag?
     private var positioning: Bool { showProperties && section == 2 && editFields }
     @State private var liveSamples = true
-    @State private var samples = PreviewValues()
+    @State private var sampleInputs = PreviewValues()
+    private var samples: PreviewValues { project.previewValues(sampleInputs) }
+    private var sampleBinding: Binding<PreviewValues> {
+        Binding(get:{ samples },set:{ sampleInputs = $0 })
+    }
     private var sampling: Bool { showProperties && section == 2 && liveSamples }
     @State private var deleting = false
     let png: () -> Void
@@ -702,6 +706,23 @@ struct PageEditor: View {
                     Stepper("宽 \(field.width)",value:value.width,in:1...panel.width)
                     Stepper("高 \(field.height)",value:value.height,in:1...panel.height)
                 }
+                if slot == 3 {
+                    Picker("全工程文本字体",selection:Binding(get:{ project.labelFontSlot },set:{ newSlot in
+                        var next = project
+                        if next.selectLabelFont(newSlot) { project = next }
+                    })) {
+                        Text("默认字库").tag(Int?.none)
+                        ForEach(project.faces.indices,id:\.self) { i in
+                            let face = project.faces[i]
+                            Text("槽 \(i) · \(face.name) · \(face.size) px").tag(Optional(i))
+                        }
+                    }
+                    if project.faces.isEmpty {
+                        Text("可在资源库生成自定义 Unicode 字形。").font(.caption).foregroundStyle(.secondary)
+                    } else if project.labelFontSlot != nil {
+                        Text("仅影响动态文本，缺字不会回退。保存为 v15 工程。").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 palette("文字颜色",value.color,colors:page.palette)
                 Text("内置汉字高 24 px，数字高 14 px。文字放不下时固件返回错误。")
                     .font(.caption).foregroundStyle(.secondary)
@@ -723,7 +744,7 @@ struct PageEditor: View {
             }
             Toggle("画布预览样例",isOn:$liveSamples)
             if sampling && project.page.fields.contains(where: { $0.enabled }) {
-                FieldSamples(values:$samples,assets:project.assets,slot:slot,field:field,display:panel,
+                FieldSamples(values:sampleBinding,assets:project.assets,slot:slot,field:field,display:panel,
                              fit:samples.fieldFit(slot,assets:project.assets),
                              warnings:warnings + page.fieldOverlapWarnings,
                              expansion:project.page.expandedField(slot,values:samples,assets:project.assets),

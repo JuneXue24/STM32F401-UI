@@ -37,7 +37,13 @@ public extension StudioProject {
         var bytes = [CChar](repeating:0,count:16384)
         let length = uif_pages(values,UInt32(sheets.count),&bytes,16384,header ? 1 : 0)
         guard length > 0 else { throw ProjectError.invalid }
-        return Data(bytes.prefix(Int(length)).map { UInt8(bitPattern:$0) })
+        let data = Data(bytes.prefix(Int(length)).map { UInt8(bitPattern:$0) })
+        if header, let slot = labelFontSlot {
+            let source = String(decoding:data,as:UTF8.self)
+            guard let end = source.range(of:"#endif",options:.backwards) else { throw ProjectError.invalid }
+            return Data((source[..<end.lowerBound] + "#define UI_LABEL_FONT_SLOT \(slot)u\n" + source[end.lowerBound...]).utf8)
+        }
+        return data
     }
 
     func exportRuntime(to target:URL, values: PreviewValues = PreviewValues()) throws -> PackManifest {

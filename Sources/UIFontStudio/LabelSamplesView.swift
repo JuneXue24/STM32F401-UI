@@ -73,13 +73,14 @@ struct LabelSamplesView: View {
 
     private func coveragePanel(_ draft: PreviewValues) -> some View {
         let coverage = draft.glyphCoverage(assets:assets)
+        let font = draft.labelFontSlot.map { "字体槽 \($0)" } ?? "默认字库"
         return VStack(alignment:.leading,spacing:8) {
-            Text("共 \(coverage.uniqueCount) 个码点 · 默认字库缺 \(coverage.missing.count) 个")
+            Text("共 \(coverage.uniqueCount) 个码点 · \(font)缺 \(coverage.missing.count) 个")
                 .font(.headline)
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:6) {
                     if coverage.missing.isEmpty {
-                        Label("默认字库已覆盖全部用字",systemImage:"checkmark.circle.fill")
+                        Label("\(font)已覆盖全部用字",systemImage:"checkmark.circle.fill")
                             .foregroundStyle(.green)
                     }
                     ForEach(coverage.missing) { item in

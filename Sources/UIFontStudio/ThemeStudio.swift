@@ -103,7 +103,7 @@ struct ThemeStudio: View {
     private func tile(_ sheet: StudioProject.Sheet, assets: [Asset], size: CGFloat) -> some View {
         let panel = sheet.content.display
         let scale = size / CGFloat(max(panel.width,panel.height))
-        let result = try? sheet.content.preview(assets,values:PreviewValues(),checkContrast:true)
+        let result = try? sheet.content.preview(assets,values:project.previewValues(),checkContrast:true)
         let warnings = result?.warnings ?? []
         return VStack(spacing:6) {
             if let render = result {

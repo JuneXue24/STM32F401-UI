@@ -1,7 +1,19 @@
 import Foundation
 
-/// Temporary inputs for the default font in ui_runtime.c. Never serialized.
+/// Temporary inputs for previewing fields in ui_runtime.c. Never serialized.
 public struct PreviewValues: Sendable {
+    public internal(set) var labelFontSlot: Int?
+
+    func glyphID(_ cp: UInt32, field: Int) -> UInt32 {
+        guard field == 3, let slot = labelFontSlot else { return defaultGlyphID(cp) }
+        return 0x40000000 | (UInt32(slot) << 21) | cp
+    }
+
+    func missingGlyph(_ cp: UInt32, field: Int) -> String {
+        let font = field == 3 ? labelFontSlot.map { "字体槽 \($0) " } : nil
+        return (font.map { $0 + "缺少字形 " } ?? "缺少默认字形 ") + String(format:"U+%04X",cp)
+    }
+
     public var hour = 9
     public var minute = 41
     public var battery = 86
@@ -84,7 +96,7 @@ private struct FieldLayout {
 }
 
 private extension PreviewValues {
-    // Mirror the default-font run in ui_runtime.c. The last advance is not ink.
+    // Mirror the glyph run in ui_runtime.c. The last advance is not ink.
     func layout(_ index: Int, _ assets: [Asset]) -> FieldLayout {
         let strings = [String(format:"%02d:%02d",hour,minute), "\(battery)%",
                        String(repeating:"*",count:pinLength),label]
@@ -94,9 +106,9 @@ private extension PreviewValues {
         var pen = 0
         for scalar in scalars {
             let cp = scalar.value
-            let id = defaultGlyphID(cp)
+            let id = glyphID(cp,field:index)
             guard let glyph = assets.first(where:{ $0.id == id && $0.kind == .glyph }) else {
-                return FieldLayout(problem:"缺少默认字形 " + String(format:"U+%04X",cp))
+                return FieldLayout(problem:missingGlyph(cp,field:index))
             }
             let mask = glyph.raster
             result.run.append((pen,mask))

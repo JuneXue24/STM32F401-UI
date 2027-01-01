@@ -66,7 +66,7 @@ struct BoardEventsView: View {
             }.frame(width:346)
             VStack(spacing:14) {
                 Text(draft.title).font(.headline).lineLimit(1)
-                if let result = try? draft.page.preview(draft.assets,values:PreviewValues(),session:session) {
+                if let result = try? draft.page.preview(draft.assets,values:draft.previewValues(),session:session) {
                     Thumb(raster:result.image).frame(width:240,height:240).background(.black)
                         .clipShape(RoundedRectangle(cornerRadius:10))
                 } else { Text("页面合成失败") }

@@ -35,6 +35,20 @@ public struct StudioProject: Sendable {
     var eventTargets: [String:UInt32] = [:]
     private var nextPage = StudioPage.pageID + 1
     public private(set) var faces: [Face] = []
+    public private(set) var labelFontSlot: Int?
+
+    @discardableResult
+    public mutating func selectLabelFont(_ slot: Int?) -> Bool {
+        if let slot, !faces.indices.contains(slot) { return false }
+        labelFontSlot = slot
+        return true
+    }
+
+    public func previewValues(_ input: PreviewValues = PreviewValues()) -> PreviewValues {
+        var values = input
+        values.labelFontSlot = labelFontSlot
+        return values
+    }
     private var current: Int { sheets.firstIndex { $0.id == active } ?? 0 }
     public var page: StudioPage {
         get { sheets[current].content }
@@ -200,6 +214,7 @@ public struct StudioProject: Sendable {
         var inkChecks: [UInt32]?
         var active, nextPage: UInt32?
         var faces: [Face]?
+        var labelFontSlot: Int?
         var homeDelay: Int?
         var eventTargets: [String:UInt32]?
         var movie: [MovieFrame]?
@@ -222,11 +237,11 @@ public struct StudioProject: Sendable {
         let customKeys = sheets.contains { $0.content.layers.contains { $0.control?.boardKey != nil } }
         let styled = sheets.contains { $0.content.layers.contains { $0.control?.profile != nil } }
         let customPalette = sheets.contains { $0.content.usesCustomTheme }
-        let archive = Archive(version:customPalette ? 14 : styled ? 13 : homeDelay > 0 ? 12 : !eventTargets.isEmpty ? 11 : customKeys ? 10 : controls ? 9 : hasText ? 8 : hasShapes ? 7 : display != .smartLock ? 6 : (live ? 5 : (movie.isEmpty ? 3 : 4)), selected:selected.sorted(), format:format, baseHex:baseHex,
+        let archive = Archive(version:labelFontSlot != nil ? 15 : customPalette ? 14 : styled ? 13 : homeDelay > 0 ? 12 : !eventTargets.isEmpty ? 11 : customKeys ? 10 : controls ? 9 : hasText ? 8 : hasShapes ? 7 : display != .smartLock ? 6 : (live ? 5 : (movie.isEmpty ? 3 : 4)), selected:selected.sorted(), format:format, baseHex:baseHex,
                               fontName:fontName, chars:chars, glyphSize:glyphSize,
                               imageSize:imageSize, records:records, page:nil, inkCRC:nil, sheets:sheets,
                               inkChecks:sheets.map { Pack.crc32($0.content.ink) },
-                              active:active, nextPage:nextPage, faces:faces, homeDelay:homeDelay == 0 ? nil : homeDelay, eventTargets:eventTargets.isEmpty ? nil : eventTargets, movie:movie.isEmpty ? nil : movie)
+                              active:active, nextPage:nextPage, faces:faces, labelFontSlot:labelFontSlot, homeDelay:homeDelay == 0 ? nil : homeDelay, eventTargets:eventTargets.isEmpty ? nil : eventTargets, movie:movie.isEmpty ? nil : movie)
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         return try encoder.encode(archive)
@@ -235,7 +250,7 @@ public struct StudioProject: Sendable {
     public init(data: Data) throws {
         self.init()
         let archive = try PropertyListDecoder().decode(Archive.self, from:data)
-        guard (1...14).contains(archive.version) else { throw ProjectError.version }
+        guard (1...15).contains(archive.version) else { throw ProjectError.version }
         guard (8...64).contains(archive.glyphSize), (16...480).contains(archive.imageSize),
               archive.format == "自动" || PixelFormat.allCases.contains(where: { $0.label == archive.format })
         else { throw ProjectError.invalid }
@@ -281,6 +296,9 @@ public struct StudioProject: Sendable {
             sheets = list
             active = cursor
             nextPage = next
+        }
+        if let slot = archive.labelFontSlot {
+            guard archive.version >= 15, selectLabelFont(slot) else { throw ProjectError.invalid }
         }
         if let seconds = archive.homeDelay {
             guard archive.version >= 12, setHomeDelay(seconds) else { throw ProjectError.invalid }
