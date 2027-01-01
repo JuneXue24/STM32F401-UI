@@ -10,6 +10,8 @@ struct LabelSamplesView: View {
     let field: LiveField
     @State private var text: String
     @State private var error = ""
+    @State private var checkingGlyphs = false
+    @State private var copied = ""
     @Environment(\.dismiss) private var dismiss
 
     init(values: Binding<PreviewValues>, assets: [Asset], field: LiveField) {
@@ -59,6 +61,54 @@ struct LabelSamplesView: View {
         }.font(.callout.monospacedDigit()).padding(.vertical,3)
     }
 
+    private func copy(_ text: String, title: String) {
+        let board = NSPasteboard.general
+        board.clearContents()
+        if board.setString(text,forType:.string) {
+            copied = "已复制" + title
+        } else {
+            error = "无法写入剪贴板"
+        }
+    }
+
+    private func coveragePanel(_ draft: PreviewValues) -> some View {
+        let coverage = draft.glyphCoverage(assets:assets)
+        return VStack(alignment:.leading,spacing:8) {
+            Text("共 \(coverage.uniqueCount) 个码点 · 默认字库缺 \(coverage.missing.count) 个")
+                .font(.headline)
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:6) {
+                    if coverage.missing.isEmpty {
+                        Label("默认字库已覆盖全部用字",systemImage:"checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    }
+                    ForEach(coverage.missing) { item in
+                        HStack(alignment:.firstTextBaseline) {
+                            Text(item.character).font(.title3).frame(width:26)
+                            Text(item.code).font(.caption.monospaced())
+                            Spacer()
+                            Text("第 " + item.samples.map(String.init).joined(separator:"、") + " 条")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Divider()
+                    }
+                }
+            }
+            if !coverage.completeFontSlots.isEmpty {
+                Text("覆盖全部用字的自定义槽：" + coverage.completeFontSlots.map(String.init).joined(separator:"、"))
+                    .lineLimit(2).font(.caption)
+            }
+            Text("自定义字体槽需包含全部用字，运行时不会自动回退到默认字库。")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            HStack {
+                Button("复制缺字") { copy(coverage.missingCharacters,title:"缺字") }
+                    .disabled(coverage.missing.isEmpty)
+                Button("复制全部用字") { copy(coverage.allCharacters,title:"全部用字") }
+            }
+            if !copied.isEmpty { Text(copied).font(.caption).foregroundStyle(.green) }
+        }
+    }
+
     var body: some View {
         let input = Result { try parsed() }
         let list = try? input.get()
@@ -74,11 +124,17 @@ struct LabelSamplesView: View {
                 TextEditor(text:$text).font(.body.monospaced()).padding(6)
                     .scrollContentBackground(.hidden).background(.quaternary,in:RoundedRectangle(cornerRadius:10))
                 VStack(alignment:.leading,spacing:6) {
-                    Text("当前字段框 · \(field.width)×\(field.height) px").font(.headline)
+                    Picker("检查内容",selection:$checkingGlyphs) {
+                        Text("字段尺寸").tag(false)
+                        Text("缺字清单").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden()
                     switch input {
                     case .failure(let problem):
                         Text(problem.localizedDescription).foregroundStyle(.orange)
+                    case .success(let draft) where checkingGlyphs:
+                        coveragePanel(draft)
                     case .success(let draft):
+                        Text("当前字段框 · \(field.width)×\(field.height) px").font(.headline)
                         let sizes = draft.labelFits(assets:assets)
                         ScrollView {
                             LazyVStack {
@@ -100,7 +156,8 @@ struct LabelSamplesView: View {
                 Button("应用样例") { if let list { values = list; dismiss() } }
                     .buttonStyle(.borderedProminent).disabled(list == nil)
             }
-        }.padding(22).frame(width:660,height:428).tint(.pink)
+        }.padding(22).frame(width:680,height:470).tint(.pink)
+            .onChange(of:text) { copied = "" }
             .alert("样例文件",isPresented:Binding(get:{ !error.isEmpty },set:{ if !$0 { error = "" } })) {
                 Button("好") { error = "" }
             } message: { Text(error) }

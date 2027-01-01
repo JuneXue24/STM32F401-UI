@@ -75,7 +75,7 @@ public extension PreviewValues {
                 for scalar in text.unicodeScalars {
                     let cp = scalar.value
                     if metrics[cp] == nil {
-                        let id = cp < 127 ? cp : 0x20000000 + cp
+                        let id = defaultGlyphID(cp)
                         let match = glyphs == nil ? assets.first(where:{ $0.id == id && $0.kind == .glyph }) : glyphs?[id]
                         guard let glyph = match else {
                             return invalid("缺少默认字形 " + String(format:"U+%04X",cp))

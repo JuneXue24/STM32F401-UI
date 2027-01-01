@@ -11,7 +11,15 @@ func samples(after count: Int) throws -> PreviewValues {
     return values
 }
 do {
-if (args.count == 3 || (args.count == 5 && args[3] == "--labels")) && args[1] == "check-fields" {
+if args.count == 5 && args[1] == "check-glyphs" && args[3] == "--labels" {
+    let project = try StudioProject(data:Data(contentsOf:URL(fileURLWithPath:args[2])))
+    let coverage = try samples(after:3).glyphCoverage(assets:project.assets)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
+    FileHandle.standardOutput.write(try encoder.encode(coverage))
+    FileHandle.standardOutput.write(Data([10]))
+    if !coverage.missing.isEmpty { exit(3) }
+} else if (args.count == 3 || (args.count == 5 && args[3] == "--labels")) && args[1] == "check-fields" {
     let project = try StudioProject(data:Data(contentsOf:URL(fileURLWithPath:args[2])))
     let audit = try project.auditFields(values:samples(after:3))
     FileHandle.standardOutput.write(try audit.reportData())
@@ -21,6 +29,14 @@ if (args.count == 3 || (args.count == 5 && args[3] == "--labels")) && args[1] ==
     let project = try StudioProject(data:Data(contentsOf:URL(fileURLWithPath:args[2])))
     let report = try project.exportRuntime(to:URL(fileURLWithPath:args[3],isDirectory:true),values:samples(after:4))
     print("UIF2 runtime: \(report.totalBytes) bytes")
+} else if args.count == 5 && args[1] == "check-glyphs" && args[3] == "--labels" {
+    let project = try StudioProject(data:Data(contentsOf:URL(fileURLWithPath:args[2])))
+    let coverage = try samples(after:3).glyphCoverage(assets:project.assets)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
+    FileHandle.standardOutput.write(try encoder.encode(coverage))
+    FileHandle.standardOutput.write(Data([10]))
+    if !coverage.missing.isEmpty { exit(3) }
 } else if (args.count == 3 || args.count == 4) && args[1] == "movie" {
     var p = StudioProject()
     if args.count == 4 {
@@ -40,4 +56,4 @@ if (args.count == 3 || (args.count == 5 && args[3] == "--labels")) && args[1] ==
     print("RGB565 page: \(m.totalBytes) bytes")
 } else if args.count==3 && args[1]=="verify" {try Pack.verify(Data(contentsOf:URL(fileURLWithPath:args[2])));print("UIF valid")}
 else if args.count==3 && args[1]=="export" {let m=try Pack.export(Catalog.all(),to:URL(fileURLWithPath:args[2],isDirectory:true));print("\(m.entries.count) resources, \(m.totalBytes) bytes / \(m.capacity)")}
-else{print("Usage: uiresource check-fields <project> [--labels file.txt] | runtime <project> <new-directory> [--labels file.txt] | movie [project] <directory> | export/compact <directory> | verify <bin> | page/pages <project> <directory>");exit(2)}}catch{print(error.localizedDescription);exit(1)}
+else{print("Usage: uiresource check-glyphs <project> --labels file.txt | check-fields <project> [--labels file.txt] | runtime <project> <new-directory> [--labels file.txt] | movie [project] <directory> | export/compact <directory> | verify <bin> | page/pages <project> <directory>");exit(2)}}catch{print(error.localizedDescription);exit(1)}

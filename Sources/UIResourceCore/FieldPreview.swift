@@ -94,7 +94,7 @@ private extension PreviewValues {
         var pen = 0
         for scalar in scalars {
             let cp = scalar.value
-            let id = cp < 127 ? cp : 0x20000000 + cp
+            let id = defaultGlyphID(cp)
             guard let glyph = assets.first(where:{ $0.id == id && $0.kind == .glyph }) else {
                 return FieldLayout(problem:"缺少默认字形 " + String(format:"U+%04X",cp))
             }
