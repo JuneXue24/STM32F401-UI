@@ -1,16 +1,25 @@
 import Foundation
 import UIResourceCore
 let args=CommandLine.arguments
- do {
-if args.count == 3 && args[1] == "check-fields" {
+func samples(after count: Int) throws -> PreviewValues {
+    var values = PreviewValues()
+    if args.count > count {
+        let file = try FileHandle(forReadingFrom:URL(fileURLWithPath:args[count+1]))
+        defer { try? file.close() }
+        try values.loadLabels(file.read(upToCount:16385) ?? Data())
+    }
+    return values
+}
+do {
+if (args.count == 3 || (args.count == 5 && args[3] == "--labels")) && args[1] == "check-fields" {
     let project = try StudioProject(data:Data(contentsOf:URL(fileURLWithPath:args[2])))
-    let audit = project.auditFields(values:PreviewValues())
+    let audit = try project.auditFields(values:samples(after:3))
     FileHandle.standardOutput.write(try audit.reportData())
     FileHandle.standardOutput.write(Data([10]))
     if audit.issueCount > 0 { exit(3) }
-} else if args.count == 4 && args[1] == "runtime" {
+} else if (args.count == 4 || (args.count == 6 && args[4] == "--labels")) && args[1] == "runtime" {
     let project = try StudioProject(data:Data(contentsOf:URL(fileURLWithPath:args[2])))
-    let report = try project.exportRuntime(to:URL(fileURLWithPath:args[3],isDirectory:true))
+    let report = try project.exportRuntime(to:URL(fileURLWithPath:args[3],isDirectory:true),values:samples(after:4))
     print("UIF2 runtime: \(report.totalBytes) bytes")
 } else if (args.count == 3 || args.count == 4) && args[1] == "movie" {
     var p = StudioProject()
@@ -31,4 +40,4 @@ if args.count == 3 && args[1] == "check-fields" {
     print("RGB565 page: \(m.totalBytes) bytes")
 } else if args.count==3 && args[1]=="verify" {try Pack.verify(Data(contentsOf:URL(fileURLWithPath:args[2])));print("UIF valid")}
 else if args.count==3 && args[1]=="export" {let m=try Pack.export(Catalog.all(),to:URL(fileURLWithPath:args[2],isDirectory:true));print("\(m.entries.count) resources, \(m.totalBytes) bytes / \(m.capacity)")}
-else{print("Usage: uiresource check-fields <project> | runtime <project> <new-directory> | movie [project] <directory> | export/compact <directory> | verify <bin> | page/pages <project> <directory>");exit(2)}}catch{print(error.localizedDescription);exit(1)}
+else{print("Usage: uiresource check-fields <project> [--labels file.txt] | runtime <project> <new-directory> [--labels file.txt] | movie [project] <directory> | export/compact <directory> | verify <bin> | page/pages <project> <directory>");exit(2)}}catch{print(error.localizedDescription);exit(1)}

@@ -30,6 +30,29 @@ public extension PreviewValues {
     /// Independent segments avoid laying out 1,440 strings on each canvas redraw.
     /// Track the furthest ink separately from the next pen position, as in ui_runtime.c.
     func fieldFit(_ index: Int, assets: [Asset]) -> FieldFit {
+        guard index == 3 else { return measure(index,assets:assets) }
+        let sizes = labelFits(assets:assets)
+        if sizes.count == 1 { return sizes[0] }
+        let issues = sizes.enumerated().compactMap { i, size in
+            size.problem.map { "第 \(i+1) 条" + $0 }
+        }
+        return FieldFit(width:sizes.map(\.width).max() ?? 0,height:sizes.map(\.height).max() ?? 0,
+                        problem:issues.isEmpty ? nil : issues.joined(separator:"；"))
+    }
+
+    func labelFits(assets: [Asset]) -> [FieldFit] {
+        var glyphs = [UInt32:Asset]()
+        if labels.count > 1 {
+            for a in assets where a.kind == .glyph && glyphs[a.id] == nil { glyphs[a.id] = a }
+        }
+        return labels.indices.map { i in
+            var sample = self
+            sample.selectLabel(i)
+            return sample.measure(3,assets:assets,glyphs:glyphs.isEmpty ? nil : glyphs)
+        }
+    }
+
+    private func measure(_ index: Int, assets: [Asset], glyphs: [UInt32:Asset]? = nil) -> FieldFit {
         func invalid(_ text: String) -> FieldFit { FieldFit(width:0,height:0,problem:text) }
         let groups: [[String]]
         switch index {
@@ -37,6 +60,7 @@ public extension PreviewValues {
         case 1: groups = [Self.percentages]
         case 2: groups = [[String(repeating:"*",count:12)]]
         case 3:
+            guard !label.utf8.contains(0) else { return invalid("包含空字符 U+0000") }
             guard !label.isEmpty else { return invalid("请输入文本样例") }
             guard label.unicodeScalars.prefix(17).count <= 16 else { return invalid("最多支持 16 个码点") }
             groups = [[label]]
@@ -52,7 +76,8 @@ public extension PreviewValues {
                     let cp = scalar.value
                     if metrics[cp] == nil {
                         let id = cp < 127 ? cp : 0x20000000 + cp
-                        guard let glyph = assets.first(where:{ $0.id == id && $0.kind == .glyph }) else {
+                        let match = glyphs == nil ? assets.first(where:{ $0.id == id && $0.kind == .glyph }) : glyphs?[id]
+                        guard let glyph = match else {
                             return invalid("缺少默认字形 " + String(format:"U+%04X",cp))
                         }
                         let mask = glyph.raster

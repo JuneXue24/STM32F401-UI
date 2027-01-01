@@ -4,6 +4,8 @@ import UIResourceCore
 
 struct FieldSamples: View {
     @Binding var values: PreviewValues
+    let assets: [Asset]
+    @State private var editingList = false
     let slot: Int
     let field: LiveField
     let display: UIResourceCore.Display
@@ -27,7 +29,20 @@ struct FieldSamples: View {
                 case 2:
                     Stepper("密码 \(values.pinLength) 位",value:$values.pinLength,in:0...12)
                 default:
-                    TextField("最多 16 个码点",text:$values.label)
+                    HStack {
+                        if values.labels.count > 1 {
+                            Picker("画布样例",selection:Binding(get:{ values.selectedLabel },set:{ values.selectLabel($0) })) {
+                                ForEach(values.labels.indices,id:\.self) { i in
+                                    Text("\(i+1) · " + String(values.labels[i].prefix(16))).tag(i)
+                                }
+                            }.labelsHidden()
+                        } else {
+                            TextField("最多 16 个码点",text:$values.label)
+                        }
+                        Button("样例列表") { editingList = true }
+                    }.sheet(isPresented:$editingList) {
+                        LabelSamplesView(values:$values,assets:assets,field:field)
+                    }
                 }
             }
             HStack {
@@ -55,9 +70,9 @@ struct FieldSamples: View {
 
     @ViewBuilder private var sizing: some View {
         if let problem = fit.problem {
-            if warnings.isEmpty { Text(problem).foregroundStyle(.orange) }
+            if warnings.isEmpty || slot == 3 { Text(problem).foregroundStyle(.orange).lineLimit(3).help(problem) }
         } else {
-            let scope = ["全天时间","0–100% 电量","0–12 位密码","当前文本"][slot]
+            let scope = ["全天时间","0–100% 电量","0–12 位密码","\(values.labels.count) 条文本"][slot]
             let small = fit.width > field.width || fit.height > field.height
             let size = "\(fit.width)×\(fit.height) px"
             Text("\(scope)需要 \(size)")

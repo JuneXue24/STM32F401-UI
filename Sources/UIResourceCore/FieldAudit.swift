@@ -13,6 +13,7 @@ public struct FieldReview: Identifiable, Sendable, Encodable {
 }
 
 public struct FieldAudit: Sendable {
+    public let labelSampleCount: Int
     public let rows: [FieldReview]
     public let expandedProject: StudioProject
     public var issueCount: Int { rows.filter { !$0.messages.isEmpty }.count }
@@ -31,6 +32,7 @@ public extension StudioProject {
     func auditFields(values: PreviewValues) -> FieldAudit {
         let catalog = assets
         let fits = LiveField.titles.indices.map { values.fieldFit($0,assets:catalog) }
+        let labels = values.labels.count > 1 ? values.labelFits(assets:catalog) : []
         var result = self
         var rows = [FieldReview]()
         for sheet in sheets {
@@ -51,6 +53,10 @@ public extension StudioProject {
                     continue
                 }
                 guard fit.width > boxes[i].width || fit.height > boxes[i].height else { continue }
+                if i == 3 && !labels.isEmpty {
+                    let indices = labels.indices.filter { labels[$0].width > boxes[i].width || labels[$0].height > boxes[i].height }
+                    reasons[i].append("超出字段框的样例序号 " + indices.map { String($0+1) }.joined(separator:"、"))
+                }
                 let size = "\(fit.width)×\(fit.height) px"
                 guard fit.width <= display.width, fit.height <= display.height else {
                     reasons[i].append("需要 \(size)，超出屏幕")
@@ -92,7 +98,7 @@ public extension StudioProject {
             }
         }
         result.selectPage(active)
-        return FieldAudit(rows:rows,expandedProject:result)
+        return FieldAudit(labelSampleCount:values.labels.count,rows:rows,expandedProject:result)
     }
 }
 
@@ -100,7 +106,8 @@ public extension FieldAudit {
     private struct Report: Encodable {
         let version = 1
         let screenWidth, screenHeight, pageCount, fieldCount, issueCount, expansionCount: Int
-        let scope = ["全天时间","0–100% 电量","0–12 位密码","当前文本样例"]
+        let labelSampleCount: Int
+        let scope = ["全天时间","0–100% 电量","0–12 位密码","动态文本样例"]
         let fields: [FieldReview]
     }
 
@@ -110,6 +117,6 @@ public extension FieldAudit {
         encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
         return try encoder.encode(Report(screenWidth:panel.width,screenHeight:panel.height,
                                          pageCount:expandedProject.sheets.count,fieldCount:rows.count,
-                                         issueCount:issueCount,expansionCount:expansionCount,fields:rows))
+                                         issueCount:issueCount,expansionCount:expansionCount,labelSampleCount:labelSampleCount,fields:rows))
     }
 }

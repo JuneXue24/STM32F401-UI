@@ -1,6 +1,22 @@
-# STM32F401-UI · UI Font Studio v0.40.0 开发版
+# STM32F401-UI · UI Font Studio v0.41.0 开发版
 
 <img src="Assets/AppIcon.png" width="128" alt="蓝青色玻璃底的像素字母 A">
+
+## v0.41.0 多条动态文本样例
+
+在「导出」面板选择动态文本，启用字段和画布样例，打开「样例列表」。每行输入一条提示语，或导入 UTF-8 TXT。文件上限 16 KiB，最多 64 条，每条最多 16 个 Unicode 码点。空行跳过，行首行尾空格保留，序号从 1 开始。列表会逐条显示字形尺寸、缺字或超长提示。
+
+应用后可切换画布显示的样例。「适配至」和全工程检查按全部样例分别取最大宽度和高度。「扩展至」只针对当前预览。所有页面共用这组样例。它们不会写入工程或固件，请通过「保存 TXT」单独保留。重置样例会恢复默认 XYD。实际运行时文字仍由业务代码传入。
+
+命令行检查和导出均可在末尾追加同一份样例文件。以下命令在本版 STM32 示例包解压目录中运行，假定 uiresource 已加入 PATH。
+
+```bash
+uiresource check-fields LabelsBefore.uifstudio --labels labels41.txt
+uiresource check-fields LabelsAfter.uifstudio --labels labels41.txt
+uiresource runtime LabelsAfter.uifstudio NewRuntime --labels labels41.txt
+```
+
+第一条预期返回 3，报告第 5、6、7 条超出字段框。第二条预期返回 0。JSON 增加 labelSampleCount，记录样例数量，诊断使用样例序号和缺失码点，不写入样例正文。省略 --labels 时仍使用默认 XYD。
 
 ## v0.40.0 STM32 导出前检查
 

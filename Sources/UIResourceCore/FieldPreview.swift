@@ -6,7 +6,27 @@ public struct PreviewValues: Sendable {
     public var minute = 41
     public var battery = 86
     public var pinLength = 4
-    public var label = "XYD"
+    public private(set) var labels = ["XYD"]
+    public private(set) var selectedLabel = 0
+    public var label: String {
+        get { labels[selectedLabel] }
+        set { labels[selectedLabel] = newValue }
+    }
+
+    public mutating func selectLabel(_ index: Int) {
+        if labels.indices.contains(index) { selectedLabel = index }
+    }
+
+    public mutating func loadLabels(_ data: Data) throws {
+        guard data.count <= 16384, var text = String(data:data,encoding:.utf8) else {
+            throw LabelListError.invalidFile
+        }
+        if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
+        let lines = text.split(whereSeparator:{ $0.isNewline }).map(String.init)
+        guard (1...64).contains(lines.count) else { throw LabelListError.count }
+        labels = lines
+        selectedLabel = 0
+    }
     public init() {}
 }
 
@@ -118,5 +138,15 @@ public extension StudioPage {
             }
         }
         return warnings
+    }
+}
+
+public enum LabelListError: LocalizedError {
+    case invalidFile, count
+    public var errorDescription: String? {
+        switch self {
+        case .invalidFile: return "请使用不超过 16 KiB 的 UTF-8 文本"
+        case .count: return "请输入 1 至 64 条样例，空行会跳过"
+        }
     }
 }
