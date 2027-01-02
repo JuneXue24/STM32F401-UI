@@ -65,7 +65,7 @@ code{font-family:ui-monospace,monospace;font-size:13px}
 <div id="list"></div>
 <details><summary>使用与校验范围</summary>
 <p>下载此 HTML 后在浏览器打开，无需服务端。可用 Examples/RuntimeKit 和 Examples/WideKit 的同名文件分别添加两次，观察重叠，再试排其中一个包。末扇区未用完的字节也可能被擦除。</p>
-<p>仅接受 UI Font Studio 导出的 UIF1 / UIF2 清单。此处的原始大小按同一组资源未压缩时的布局计算，差分动画仍按差分区域计算。共享数据归入第一条引用源。未附 BIN 时仅检查清单。校验不包含像素逐行解码、板端显示或设备内容。使用 uiresource verify 进一步检查 BIN。</p>
+<p>仅接受 UI Font Studio 导出的 UIF1 / UIF2 清单。此处的原始大小按同一组资源未压缩时的布局计算，差分动画仍按差分区域计算。共享数据归入第一条引用源。未附 BIN 时仅检查清单。检查压缩长度与 RLE 行宽，未验证像素外观、板端显示或设备内容。使用 uiresource verify 进一步检查 BIN。</p>
 <p>本工具不连接设备、不写入 Flash、不修改导出文件。保存的布局只供记录，关闭页面会清空当前试排。</p>
 </details>
 </main>
@@ -120,6 +120,36 @@ function crc32(data) {
   }
   return (~c)>>>0;
 }
+// Match Firmware/ui_pack.c valid() and decode_runs() without allocating a full raster.
+function checkPayload(e,code,version,bin,u32,msg) {
+  const {width:w,height:h,length:n,format:f,offset:start}=e;
+  check(w<=1024 && h<=1024,msg+"，宽高上限为 1024");
+  const raw=e.stride*h;
+  if (!code) { check(n===raw,msg+"，原始数据长度不符");return; }
+  check(version===2 && n<raw,msg+"，压缩格式或长度不符");
+  if (code!==1) {
+    const length=[0,0,32+Math.ceil(w/2)*h,512+w*h,Math.ceil(w/4)*h,Math.ceil(w/2)*h];
+    check(f===(code<=3?3:2) && n===length[code],msg+"，索引色或透明度长度不符");
+    return;
+  }
+  const table=4*(h+1);
+  check(f===3 && n>=table+3*h,msg+"，RLE 长度不符");
+  if (!bin || e.sharedWith!=null) return;
+  let pos=u32(start);
+  check(pos===table && u32(start+4*h)===n,msg+"，RLE 行表首尾错误");
+  for (let y=0;y<h;y++) {
+    const end=u32(start+4*(y+1));
+    check(end>pos && end<=n && (end-pos)%3===0,msg+"，RLE 行偏移无效");
+    let pixels=0;
+    while(pos<end) {
+      const run=bin[start+pos];
+      check(run>0 && pixels+run<=w,msg+"，RLE 段长度无效");
+      pixels+=run;
+      pos+=3;
+    }
+    check(pixels===w,msg+"，RLE 行宽不符");
+  }
+}
 function analyze(m,bin) {
   check(m && [1,2].includes(m.version) && Array.isArray(m.entries) && m.entries.length>0,
         "请选择 UIF1 或 UIF2 的 ui_assets.json");
@@ -151,12 +181,10 @@ function analyze(m,bin) {
     check([e.id,e.kind,e.format,e.width,e.height,e.stride,e.offset,e.length,e.crc32,code]
           .every(n=>Number.isInteger(n)&&n>=0&&n<=0xffffffff),msg);
     const stride=[0,Math.ceil(e.width/8),e.width,e.width*2][e.format];
-    check(e.kind>0 && e.kind<kinds.length && e.width>0 && e.height>0 && e.width<=65535 &&
-          e.height<=65535 && e.stride===stride && stride>0 && stride<=65535 &&
+    check(e.kind>0 && e.kind<kinds.length && e.width>0 && e.height>0 && e.stride===stride && stride>0 && stride<=65535 &&
           e.length>0 && e.offset+e.length<=totalBytes && (!i||e.id>entries[i-1].id),msg);
     const original=stride*e.height;
-    check(code===0 ? e.length===original :
-          m.version===2 && code<=5 && e.format===(code<=3?3:2) && e.length<original,msg);
+    checkPayload(e,code,m.version,bin,u32,msg);
     raw+=align(original,4);
     const size=align(e.length,4);
     let ref=0;
