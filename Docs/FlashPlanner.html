@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>W25Q64 分区核对 · UI Font Studio</title>
+<style>
+:root{color-scheme:light dark;--accent:#e32959;--line:#87878e36;--card:light-dark(#fff,#222226);--ink:light-dark(#1c1c20,#f6f6fb);--muted:light-dark(#616168,#b6b6c0)}
+*{box-sizing:border-box}
+body{margin:0;background:light-dark(#f4f4f7,#121214);font:15px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;color:var(--ink)}
+main{max-width:1010px;margin:auto;padding:40px 22px}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,38px);letter-spacing:-.04em}h2{font-size:18px}
+small,p,label{color:var(--muted);font-size:13px}
+section,article{margin-top:16px;padding:21px;background:var(--card);border:1px solid var(--line);border-radius:18px}
+.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.spread{justify-content:space-between}
+button,input{font:inherit;border:1px solid var(--line);border-radius:9px;background:transparent;color:inherit;padding:6px 10px;max-width:100%}
+input{width:9em;font:14px ui-monospace,monospace;color:var(--ink)}
+input[type=file]{width:250px;font:13px -apple-system,sans-serif}
+button{cursor:pointer;font-size:14px;font-weight:550}button:hover{background:var(--line)}
+button.primary{background:var(--accent);color:white;border-color:transparent}button:disabled{opacity:.45;cursor:default}
+label{display:grid;gap:4px}.bottom{align-items:end;margin-top:14px}
+b{font-variant-numeric:tabular-nums}strong{color:var(--accent)}.warn{color:light-dark(#b42a14,#ff998c);font-weight:600}
+#bar,.track{height:17px;position:relative;background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 12.5%),var(--line);border-radius:5px;overflow:hidden}
+#bar{height:32px;margin:17px 0 3px}
+.track{margin:12px 0 6px;height:9px}.block{position:absolute;top:0;bottom:0;min-width:2px;border-radius:3px}
+.dot{width:12px;height:12px;border-radius:4px;flex:none}article h2{overflow-wrap:anywhere}
+#issues{margin-top:12px;max-height:175px;overflow:auto}
+#notice{margin:12px 0 0;overflow-wrap:anywhere}
+details{margin-top:12px}summary{cursor:pointer;font-weight:600}
+code{font-family:ui-monospace,monospace;font-size:13px}
+</style>
+<main>
+<strong>UI FONT STUDIO　/　W25Q64</strong>
+<div class="row spread"><h1>分区核对</h1><button id="download" disabled>保存布局 JSON</button></div>
+<p>8 MiB 存储空间 · 4 KiB 擦除扇区 · 256 B 编程页</p>
+<section>
+<h2>添加资源包</h2>
+<p>每次选择一份 ui_assets.json，可同时选择对应的 ui_assets.bin 核验长度、索引及 CRC32。所有计算在本地完成。</p>
+<div class="row bottom">
+<label>包名<input id="name" maxlength="48" placeholder="例如 门锁主页"></label>
+<label>清单与可选 BIN<input type="file" id="files" accept=".json,.bin" multiple></label>
+<button id="add" class="primary">加入布局</button>
+</div>
+<details><summary>添加已有数据保留区</summary>
+<div class="row bottom">
+<label>名称<input id="label" maxlength="48" placeholder="例如 外部字库"></label>
+<label>起始地址<input id="start" placeholder="020000"></label>
+<label>结束地址（不含）<input id="end" placeholder="200000"></label>
+<button id="reserve">保留此范围</button>
+</div>
+</details>
+<div id="notice" class="warn" role="alert"></div>
+</section>
+<section>
+<div class="row spread"><h2>扇区布局</h2><b id="summary"></b></div>
+<div id="bar"></div><div class="row spread"><code>000000</code><small>每格 1 MiB</small><code>800000</code></div>
+<div id="issues" aria-live="polite"></div>
+<p>灰色区域尚未登记，实际占用未知。试排从清单基址向后寻找连续扇区。更换地址后仍须更新工程基址和固件配置。</p>
+</section>
+<div id="list"></div>
+<details><summary>使用与校验范围</summary>
+<p>下载此 HTML 后在浏览器打开，无需服务端。可用 Examples/RuntimeKit 和 Examples/WideKit 的同名文件分别添加两次，观察重叠，再试排其中一个包。末扇区未用完的字节也可能被擦除。</p>
+<p>仅接受 UI Font Studio 导出的 UIF1 / UIF2 清单。此处的原始大小按同一组资源未压缩时的布局计算，差分动画仍按差分区域计算。共享数据归入第一条引用源。未附 BIN 时仅检查清单。校验不包含像素逐行解码、板端显示或设备内容。使用 uiresource verify 进一步检查 BIN。</p>
+<p>本工具不连接设备、不写入 Flash、不修改导出文件。保存的布局只供记录，关闭页面会清空当前试排。</p>
+</details>
+</main>
+<script>
+"use strict";
+const CHIP = 0x800000, SECTOR = 4096, PAGE = 256;
+const align = (n, unit) => Math.ceil(n / unit) * unit;
+const hex = n => "0x" + n.toString(16).toUpperCase().padStart(6,"0");
+const bytes = n => n.toLocaleString("en-US") + " B";
+const kinds = ["索引","字库","图标","组件","页面","动画","图片"];
+
+function check(ok, message) {
+  if (!ok) throw new Error(message);
+}
+function address(input) {
+  const s = input.trim();
+  check(/^(?:0x)?[0-9a-f]{1,8}$/i.test(s), "地址应为十六进制，可带 0x 前缀");
+  const n = parseInt(s,16);
+  check(n <= CHIP, "地址超出 W25Q64");
+  return n;
+}
+function area(name,start,end,pack=false) {
+  check(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= CHIP,
+        "范围必须位于 000000 至 800000 内，结束地址须大于起始地址");
+  check(!pack || start % SECTOR === 0, "资源包起始地址须按 4 KiB 对齐");
+  return {name,start,end,eraseEnd:pack ? align(end,SECTOR) : end};
+}
+function conflicts(list) {
+  const issues = [];
+  for (let i=0; i<list.length; i++) for (let j=i+1; j<list.length; j++) {
+    const a=list[i], b=list[j], start=Math.max(a.start,b.start);
+    const end=Math.min(a.eraseEnd,b.eraseEnd);
+    if (start < end) issues.push({i,j,start,end,
+      reason:start < Math.min(a.end,b.end) ? "地址重叠" : "末扇区擦除冲突"});
+  }
+  return issues;
+}
+function firstFit(list,size,minimum) {
+  let start=align(minimum,SECTOR);
+  const length=align(size,SECTOR);
+  for (const a of [...list].sort((a,b)=>a.start-b.start)) {
+    if (start+length <= a.start) break;
+    start=Math.max(start,align(a.eraseEnd,SECTOR));
+  }
+  return start+length <= CHIP ? start : null;
+}
+function crc32(data) {
+  let c=0xffffffff;
+  for (const b of data) {
+    c ^= b;
+    for (let i=0;i<8;i++) c=(c>>>1)^((c&1) ? 0xedb88320 : 0);
+  }
+  return (~c)>>>0;
+}
+function analyze(m,bin) {
+  check(m && [1,2].includes(m.version) && Array.isArray(m.entries) && m.entries.length>0,
+        "请选择 UIF1 或 UIF2 的 ui_assets.json");
+  const {entries,totalBytes,baseAddress,capacity}=m;
+  check(Number.isInteger(totalBytes) && totalBytes>0 && Number.isInteger(capacity) &&
+        capacity>=totalBytes && totalBytes<=CHIP,"清单中的包大小或分区容量无效");
+  area("清单",baseAddress,baseAddress+totalBytes,true);
+  const index=32+32*entries.length;
+  check(index<=totalBytes,"索引超出包长度");
+  const totals=kinds.map(()=>0);
+  totals[0]=index;
+  let cursor=index, raw=index, saved=0, shared=0;
+  let u32,u16;
+  if (bin) {
+    check(bin.length===totalBytes,"BIN 长度和清单不一致");
+    const v=new DataView(bin.buffer,bin.byteOffset,bin.length);
+    u32=i=>v.getUint32(i,true);
+    u16=i=>v.getUint16(i,true);
+    check(u32(0)===(m.version===1 ? 0x31464955 : 0x32464955) &&
+          u16(4)===m.version && u16(6)===32 && u32(8)===entries.length &&
+          u32(12)===32 && u32(16)===index && u32(20)===totalBytes && u32(28)===0,
+          "BIN 包头与清单不符");
+    check(crc32(bin.subarray(32))===u32(24),"BIN 整包 CRC32 校验失败");
+  }
+  const known=new Map();
+  entries.forEach((e,i)=>{
+    const msg="第 "+(i+1)+" 条索引无效";
+    const code=e.codec ?? 0;
+    check([e.id,e.kind,e.format,e.width,e.height,e.stride,e.offset,e.length,e.crc32,code]
+          .every(n=>Number.isInteger(n)&&n>=0&&n<=0xffffffff),msg);
+    const stride=[0,Math.ceil(e.width/8),e.width,e.width*2][e.format];
+    check(e.kind>0 && e.kind<kinds.length && e.width>0 && e.height>0 && e.width<=65535 &&
+          e.height<=65535 && e.stride===stride && stride>0 && stride<=65535 &&
+          e.length>0 && e.offset+e.length<=totalBytes && (!i||e.id>entries[i-1].id),msg);
+    const original=stride*e.height;
+    check(code===0 ? e.length===original :
+          m.version===2 && code<=5 && e.format===(code<=3?3:2) && e.length<original,msg);
+    raw+=align(original,4);
+    const size=align(e.length,4);
+    let ref=0;
+    if (e.sharedWith!=null) {
+      const prior=known.get(e.sharedWith);
+      check(m.version===2 && prior && prior.e.sharedWith==null &&
+            ["offset","length","crc32","format","width","height"].every(k=>prior.e[k]===e[k]) &&
+            (prior.e.codec ?? 0)===code,msg);
+      ref=prior.i+1;
+      shared++;
+      saved+=size;
+    } else {
+      check(e.offset===cursor,msg);
+      totals[e.kind]+=size;
+      cursor+=size;
+    }
+    known.set(e.id,{e,i});
+    if (bin) {
+      const p=32+i*32;
+      check(u32(p)===e.id && bin[p+4]===e.kind && bin[p+5]===e.format &&
+            u16(p+6)===e.width && u16(p+8)===e.height && u16(p+10)===stride &&
+            u16(p+12)===e.advance && u16(p+14)===e.duration && u32(p+16)===e.offset &&
+            u32(p+20)===e.length && u32(p+24)===e.crc32 && u32(p+28)===code+256*ref,msg);
+      if (!ref) check(crc32(bin.subarray(e.offset,e.offset+e.length))===e.crc32,msg+"，数据 CRC32 不符");
+    }
+  });
+  check(cursor===totalBytes && (m.originalBytes==null||raw===m.originalBytes),"物理占用与清单总量不符");
+  return {version:m.version,baseAddress,totalBytes,raw,totals,shared,saved,verified:!!bin,
+          count:entries.length,pages:Math.ceil(totalBytes/PAGE),sectors:Math.ceil(totalBytes/SECTOR)};
+}
+// Browser interface
+const $=id=>document.getElementById(id);
+const parts=[];
+const palette=["#de345e","#406ee4","#009882","#ab56c9","#ce7611","#3386a1"];
+function node(parent,tag,text="",style="") {
+  const n=document.createElement(tag);
+  n.textContent=text;
+  n.className=style;
+  parent.append(n);
+  return n;
+}
+function act(parent,text,work) {
+  node(parent,"button",text).onclick=()=>run(work);
+}
+async function run(work) {
+  $("notice").textContent="";
+  try { await work(); } catch (e) { $("notice").textContent=e.message; }
+}
+function block(parent,a,color) {
+  const mark=node(parent,"span","","block");
+  mark.style.left=(a.start/CHIP*100)+"%";
+  mark.style.width=((a.eraseEnd-a.start)/CHIP*100)+"%";
+  mark.style.background=color;
+  mark.title=a.name+" · "+hex(a.start)+" – "+hex(a.eraseEnd-1);
+}
+function change(i,start) {
+  const a=parts[i], pack=a.pack;
+  parts[i]={...area(a.name,start,start+pack.totalBytes,true),pack};
+  render();
+}
+function record() {
+  return {chip:"W25Q64",capacity:CHIP,sectorBytes:SECTOR,pageBytes:PAGE,
+    endAddressesExclusive:true,parts,conflicts:conflicts(parts)};
+}
+function render() {
+  const issues=conflicts(parts);
+  const problem=new Set(issues.flatMap(x=>[x.i,x.j]));
+  $("bar").replaceChildren();
+  $("list").replaceChildren();
+  $("issues").replaceChildren();
+  $("download").disabled=!parts.length;
+  $("summary").textContent=parts.length+" 个区域 · "+issues.length+" 处冲突";
+  $("summary").className=issues.length?"warn":"";
+  if (!parts.length) node($("issues"),"b","请添加资源包或保留区");
+  else if (!issues.length) node($("issues"),"b","已登记范围之间未发现重叠");
+  for (const x of issues) {
+    node($("issues"),"div",(x.i+1)+" 与 "+(x.j+1)+" · "+x.reason+" · "+hex(x.start)+" – "+hex(x.end-1),"warn");
+  }
+  parts.forEach((a,i)=>{
+    const color=palette[i%palette.length];
+    block($("bar"),a,color);
+    const card=node($("list"),"article");
+    const head=node(card,"div","","row spread");
+    const left=node(head,"div","","row");
+    node(left,"span","","dot").style.background=color;
+    node(left,"h2",(i+1)+" · "+a.name);
+    if (problem.has(i)) node(left,"small","有冲突","warn");
+    act(head,"移除",()=>{parts.splice(i,1);render();});
+    block(node(card,"div","","track"),a,color);
+    node(card,"code",hex(a.start)+" – "+hex(a.end-1)+" · "+bytes(a.end-a.start));
+    const p=a.pack;
+    if (!p) {node(card,"p","已有数据保留区");return;}
+    node(card,"p","UIF"+p.version+" · "+p.count+" 项 · "+p.pages+" 页 · "+p.sectors+
+      " 扇区 · 擦除至 "+hex(a.eraseEnd-1)+" · "+(p.verified?"BIN 核对通过":"仅核对清单"));
+    node(card,"p",p.totals.map((n,k)=>n?kinds[k]+" "+bytes(n):"").filter(Boolean).join("　"));
+    node(card,"p","原始 "+bytes(p.raw)+" · 合计节省 "+bytes(p.raw-p.totalBytes)+
+      " · 其中共享 "+p.shared+" 项，节省 "+bytes(p.saved));
+    const row=node(card,"div","","row bottom");
+    const input=node(node(row,"label","试排起点"),"input");
+    input.value=hex(a.start);
+    act(row,"应用地址",()=>change(i,address(input.value)));
+    act(row,"自动试排",()=>{
+      const next=firstFit(parts.filter(b=>b!==a),p.totalBytes,p.baseAddress);
+      check(next!==null,"原始基址后没有足够连续空间");
+      change(i,next);
+    });
+    if (p.baseAddress!==a.start) {
+      act(row,"恢复 "+hex(p.baseAddress),()=>change(i,p.baseAddress));
+      node(card,"p","仅试排，实际导出基址仍为 "+hex(p.baseAddress),"warn");
+    }
+  });
+}
+function addPart(a) {
+  check(parts.length<64,"最多登记 64 个区域");
+  parts.push(a);
+  render();
+}
+$("reserve").onclick=()=>run(()=>{
+  addPart(area($("label").value.trim()||"保留区",address($("start").value),address($("end").value)));
+  for (const id of ["label","start","end"]) $(id).value="";
+});
+$("add").onclick=()=>run(async()=>{
+  const files=Array.from($("files").files);
+  const json=files.find(f=>/\.json$/i.test(f.name)), bin=files.find(f=>/\.bin$/i.test(f.name));
+  check(json && files.length===(bin?2:1),"请选择一份 JSON 和至多一份 BIN");
+  check(json.size<=32*1024*1024 && (!bin || bin.size<=CHIP),"JSON 上限为 32 MiB，BIN 上限为 8 MiB");
+  const name=$("name").value.trim()||json.name;
+  $("add").disabled=true;
+  try {
+    const pack=analyze(JSON.parse(await json.text()),bin?new Uint8Array(await bin.arrayBuffer()):null);
+    const start=pack.baseAddress;
+    addPart({...area(name,start,start+pack.totalBytes,true),pack});
+    $("files").value="";
+    $("name").value="";
+  } finally { $("add").disabled=false; }
+});
+$("download").onclick=()=>run(()=>{
+  const file=new Blob([JSON.stringify(record(),null,2)],{type:"application/json"});
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(file);
+  link.download="W25Q64-layout.json";
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+});
+render();
+</script>
+</html>
