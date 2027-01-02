@@ -87,3 +87,40 @@ final class FlashPlanTests: XCTestCase {
         try invalid(doc)
     }
 }
+
+extension FlashPlanTests {
+    func testGapsExcludePartialSectorsAndMergeNestedReservations() throws {
+        let regions = try [("1000","2000"),("201FFF","203001"),("202000","202001"),
+                           ("204001","205000"),("7FFFFF","800000")].map {
+            try FlashReservation(start:$0.0,end:$0.1)
+        }
+        let gaps = FlashPlan.gaps(from:0x200000,avoiding:regions.reversed())
+        XCTAssertEqual(gaps.map(\.start),[0x200000,0x205000])
+        XCTAssertEqual(gaps.map(\.endExclusive),[0x201000,0x7FF000])
+        XCTAssertEqual(gaps.map(\.bytes),[4096,0x5FA000])
+        XCTAssertEqual(gaps.map(\.sectors),[1,0x5FA])
+        XCTAssertEqual(FlashPlan.gaps(from:0x200001,avoiding:regions),Array(gaps.dropFirst()))
+    }
+
+    func testGapsRespectChipAndBaseLimits() throws {
+        XCTAssertEqual(FlashPlan.gaps(from:0,avoiding:[]).first?.sectors,2048)
+        for base in [Int.min,-1,0x7FF001,0x800000,Int.max] {
+            XCTAssertTrue(FlashPlan.gaps(from:base,avoiding:[]).isEmpty)
+        }
+        let all = try FlashReservation(start:"0",end:"800000")
+        XCTAssertTrue(FlashPlan.gaps(from:0,avoiding:[all]).isEmpty)
+    }
+
+    func testFragmentedSpaceCannotBeCombined() throws {
+        let regions = try [("201000","202000"),("203000","800000")].map {
+            try FlashReservation(start:$0.0,end:$0.1)
+        }
+        let report = try StudioProject().flashReport(.runtime)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with:report.json(reservations:regions)) as? [String:Any])
+        let ranges = try XCTUnwrap(json["candidateRanges"] as? [[String:Int]])
+        XCTAssertEqual(ranges.map { $0["start"] },[0x200000,0x202000])
+        XCTAssertEqual(ranges.map { $0["bytes"] },[4096,4096])
+        XCTAssertEqual(json["availableBytes"] as? Int,4096)
+        XCTAssertNil(FlashPlan.firstFit(from:0x200000,bytes:4097,avoiding:regions))
+    }
+}

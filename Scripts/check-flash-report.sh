@@ -60,3 +60,44 @@ for file in sorted(root.glob("*.json")):
             assert manifest["entries"] == report["entries"]
     print(file.stem, report["originalBytes"], report["compressedBytes"], "OK")
 PY
+
+# Tail-only collision and a second gap that fits UIF1 but is not the first UIF2 fit.
+python3 - "$dir" "$cli" <<'PY'
+import json
+import pathlib
+import plistlib
+import subprocess
+import sys
+
+root = pathlib.Path(sys.argv[1])
+cli = sys.argv[2]
+project = plistlib.loads(pathlib.Path("Examples/Aurora.uifstudio").read_bytes())
+project.update(version=16, baseHex="200000", flashReservations=[
+    dict(start=0x212AC0, endExclusive=0x213000),
+    dict(start=0x250000, endExclusive=0x300000)
+])
+file = root / "reserved.uifstudio"
+file.write_bytes(plistlib.dumps(project, fmt=plistlib.FMT_BINARY))
+for scope in ("runtime", "library"):
+    result = subprocess.run([cli, "flash", file, scope], stdout=subprocess.PIPE)
+    assert result.returncode == 3
+    data = json.loads(result.stdout)
+    assert data["availableBytes"] == 18 * 4096
+    assert data["suggestedUIF1Base"] == 0x300000
+    assert data["suggestedUIF2Base"] == 0x213000
+    expected = [(0x200000, 18), (0x213000, 61), (0x300000, 1280)]
+    assert data["candidateRanges"] == [
+        dict(start=a, endExclusive=a+n*4096, bytes=n*4096, sectors=n)
+        for a, n in expected
+    ]
+    if scope == "runtime":
+        assert data["uif2"]["endExclusive"] == 0x212AC0
+
+for address, _ in expected[1:]:
+    project["baseHex"] = f"{address:06X}"
+    file.write_bytes(plistlib.dumps(project, fmt=plistlib.FMT_BINARY))
+    output = root / project["baseHex"]
+    subprocess.run([cli, "runtime", file, output], check=True)
+    assert (output / "ui_assets.bin").read_bytes() == (root / "runtime/ui_assets.bin").read_bytes()
+print("Flash candidate ranges and relocated runtime exports OK")
+PY

@@ -56,6 +56,7 @@ public struct FlashReport: Encodable, Sendable {
         struct Output: Encodable {
             let reservations: [FlashReservation]
             let availableBytes: Int
+            let candidateRanges: [FlashGap]
             let suggestedUIF1Base, suggestedUIF2Base: Int?
             let report: FlashReport
             let uif1: FlashLayout
@@ -65,6 +66,7 @@ public struct FlashReport: Encodable, Sendable {
         encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
         return try encoder.encode(Output(reservations:reservations,
             availableBytes:FlashPlan.capacity(at:base,avoiding:reservations),
+            candidateRanges:FlashPlan.gaps(from:base,avoiding:reservations),
             suggestedUIF1Base:FlashPlan.firstFit(from:base,bytes:originalBytes,avoiding:reservations),
             suggestedUIF2Base:FlashPlan.firstFit(from:base,bytes:compressedBytes,avoiding:reservations),
             report:self,uif1:layout(compact:false),uif2:layout(compact:true)))

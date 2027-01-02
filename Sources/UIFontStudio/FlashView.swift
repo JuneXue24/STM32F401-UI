@@ -81,6 +81,7 @@ struct FlashView: View {
                     Text("字库").tag(1)
                     Text("重复资源").tag(2)
                     Text("地址冲突").tag(3)
+                    Text("可用分区").tag(5)
                 }.pickerStyle(.segmented).labelsHidden()
                 if tab == 4 {
                     FlashRanking(report:report,compact:forced || compact).id(scope)
@@ -90,6 +91,7 @@ struct FlashView: View {
                         case 0: breakdown(report.groups)
                         case 1: breakdown(report.fonts)
                         case 2: shared(report)
+                        case 5: candidates(report.layout(compact:forced || compact))
                         default: reservation(report.layout(compact:forced || compact))
                         }
                     }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
@@ -151,8 +153,15 @@ struct FlashView: View {
                 metric("UIF1 原始包",r.originalBytes.formatted()+" B")
                 metric("UIF2 压缩包",r.compressedBytes.formatted()+" B")
                 metric("压缩节省",String(format:"%.1f%%",ratio))
-                metric(overflow > 0 ? "超出芯片" : "擦除区后空间",(overflow > 0 ? overflow : layout.remainingBytes).formatted()+" B")
-                    .foregroundStyle(overflow > 0 ? Color.red : Color.primary)
+                if overflow > 0 {
+                    metric("超出芯片",overflow.formatted()+" B").foregroundStyle(.red)
+                } else if regions.isEmpty {
+                    metric("擦除区后空间",layout.remainingBytes.formatted()+" B")
+                } else {
+                    let capacity = FlashPlan.capacity(at:layout.base,avoiding:regions)
+                    metric("当前连续容量",capacity.formatted()+" B")
+                        .foregroundStyle(capacity < layout.bytes ? Color.red : Color.primary)
+                }
             }
             GeometryReader { proxy in
                 let scale = proxy.size.width / CGFloat(FlashReport.capacity)
@@ -231,6 +240,47 @@ struct FlashView: View {
                 }
             }
         }
+    }
+
+    private func candidates(_ layout:FlashLayout) -> some View {
+        let gaps = FlashPlan.gaps(from:layout.base,avoiding:regions)
+        let largest = gaps.map(\.sectors).max() ?? 0
+        let fits = gaps.filter { $0.sectors >= layout.sectors }.count
+        return VStack(alignment:.leading,spacing:12) {
+            HStack {
+                Text("可容纳整包 \(fits) / \(gaps.count) 段").font(.headline)
+                Spacer()
+                Text("需要 \(layout.sectors) 个连续扇区 · 最长 \(largest) 个").monospacedDigit()
+            }
+            Text("从当前基址起排除保留区，按 4 KiB 对齐。选用后会更新工程基址并应用保留区，请同步固件地址。")
+                .font(.caption).foregroundStyle(.secondary)
+            if gaps.isEmpty {
+                Label("没有可用的完整扇区，请检查基址和保留区。",systemImage:"exclamationmark.triangle")
+            }
+            ForEach(gaps,id:\.start) { gap in
+                Divider()
+                HStack(spacing:16) {
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(hex(gap.start) + " – " + hex(gap.endExclusive-1)).font(.body.monospaced())
+                        Text("\(gap.sectors) 个扇区 · " + gap.bytes.formatted() + " B")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if gap.sectors < layout.sectors {
+                        Label("还差 \(layout.sectors-gap.sectors) 个扇区",systemImage:"minus.circle")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("写入后可用 \(gap.sectors-layout.sectors) 个扇区")
+                        if gap.start == layout.base {
+                            Label("当前基址",systemImage:"checkmark.circle.fill").foregroundStyle(.green)
+                        } else {
+                            Button("选用此段") { apply(base:gap.start) }
+                                .accessibilityLabel("选用基址 " + hex(gap.start))
+                        }
+                    }
+                }
+            }
+        }.padding(.vertical,4)
     }
 
     private func reservation(_ layout:FlashLayout) -> some View {

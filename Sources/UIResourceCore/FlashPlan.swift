@@ -1,25 +1,41 @@
 import Foundation
 
-public enum FlashPlan {
-    /// Whole sectors starting at base, stopping before the first reserved byte.
-    public static func capacity(at base:Int, avoiding regions:[FlashReservation]) -> Int {
-        guard base >= 0, base < FlashReport.capacity, base % FlashReport.sector == 0 else { return 0 }
-        let end = regions.filter { $0.endExclusive > base }.map(\.start).min() ?? FlashReport.capacity
-        return max(0,end-base) / FlashReport.sector * FlashReport.sector
-    }
+public struct FlashGap: Encodable, Sendable, Equatable {
+    public let start, endExclusive, bytes, sectors: Int
 
-    /// Scan forward only. Never move into an unregistered gap below the requested base.
-    public static func firstFit(from base:Int, bytes:Int, avoiding regions:[FlashReservation]) -> Int? {
-        guard (0..<FlashReport.capacity).contains(base), (1...FlashReport.capacity).contains(bytes) else { return nil }
+    fileprivate init(_ start:Int, _ end:Int) {
+        self.start = start
+        endExclusive = end
+        bytes = end - start
+        sectors = bytes / FlashReport.sector
+    }
+}
+
+public enum FlashPlan {
+    /// Candidate whole sectors only. Contents outside declared reservations are unknown.
+    public static func gaps(from base:Int, avoiding regions:[FlashReservation]) -> [FlashGap] {
+        guard (0..<FlashReport.capacity).contains(base) else { return [] }
         let unit = FlashReport.sector
         func aligned(_ n:Int) -> Int { (n+unit-1)/unit*unit }
-        var candidate = aligned(base)
-        let span = aligned(bytes)
+        var cursor = aligned(base)
+        var gaps = [FlashGap]()
         for item in regions.sorted(by:{ $0.start < $1.start }) {
-            if candidate+span <= item.start { break }
-            candidate = max(candidate,aligned(item.endExclusive))
+            let stop = item.start / unit * unit
+            if cursor < stop { gaps.append(FlashGap(cursor,stop)) }
+            cursor = max(cursor,aligned(item.endExclusive))
         }
-        return candidate+span <= FlashReport.capacity ? candidate : nil
+        if cursor < FlashReport.capacity { gaps.append(FlashGap(cursor,FlashReport.capacity)) }
+        return gaps
+    }
+
+    public static func capacity(at base:Int, avoiding regions:[FlashReservation]) -> Int {
+        guard let first = gaps(from:base,avoiding:regions).first, first.start == base else { return 0 }
+        return first.bytes
+    }
+
+    public static func firstFit(from base:Int, bytes:Int, avoiding regions:[FlashReservation]) -> Int? {
+        guard bytes > 0 else { return nil }
+        return gaps(from:base,avoiding:regions).first { $0.bytes >= bytes }?.start
     }
 }
 
