@@ -1,6 +1,6 @@
 # UI Font Studio 开发进度
 
-2027-01-02 · v0.45.0 · Build 45 · Apple Silicon · macOS 27.0 起
+2027-01-02 · v0.46.0 · Build 46 · Apple Silicon · macOS 27.0 起
 
 ## 本次同步
 
@@ -28,10 +28,13 @@
 | v0.43 | 工程级动态文本字体、v15 存档、按槽检查缺字与尺寸、EVT_TEXT 字体选择 |
 | v0.44 | 当前自定义槽批量补字、提交前尺寸预览、生成失败整批回滚 |
 | v0.45 | 原生 W25Q64 容量图、保留区冲突、资源及字体统计、重复数据明细、flash 命令行报告 |
+| v0.46 | 资源占用排行、搜索与分类、UIF1 / UIF2 地址、共享源 ID、逐项 JSON 明细 |
 
 ## 验证范围
 
 Mac 端使用 Xcode 27.3。Swift 测试涵盖工程格式、图形外观、按键与事件绑定、超时配置和资源一致性。Run.command 对照基准资源并执行 C99 模拟检查。SmartHome 的适配层使用 STM32F401 SPL 头文件进行 Arm GCC 编译和可重定位链接。FreeRTOS 任务以主机模拟接口验证。应用使用本地临时签名，未公证。
+
+v0.46 在 Apple Silicon Mac（macOS 27.3、Xcode 27.3）完成 Debug 和 Release 各 168 项测试、7 组主机检查和 14 个示例的保存重开、像素与资源分析验证。check-flash-report.sh 核对五种分析范围的资源字节和地址。Swift 测试用非默认基址逐项比对两种 BIN 的索引偏移。在 Mac 桌面启动交付应用，打开 Aurora 副本并切换 UIF1 / UIF2，577 项资源的净数据由 4,307,556 B 切换到 213,520 B。按名称搜索 boot_11，按 ID 搜索源帧 0x0004000A，地址均为 0x2314B0。源帧占 4,768 B，共享帧额外数据占用为 0 B。SmartHome 主机模拟和 Arm GCC 适配层编译通过。未进行 Linux、Keil、实板烧录或物理 Flash 测试。
 
 v0.45 在 Apple Silicon Mac（macOS 27.3、Xcode 27.3、Swift 6.4.4）运行 Debug 和 Release 各 165 项测试。7 组主机检查含 Node.js 分区工具回归，另用 check-flash-report.sh 对照原始页包、压缩运行时及动画包。14 个示例保存重开、像素比对与资源分析通过。Aurora 运行时实测 76,480 B，共 19 个扇区。将工程副本基址设为 7FF000，命令行报告 UIF2 超出 72,384 B，退出码 3。SmartHome 主机模拟及 Arm GCC 适配层编译通过。使用 NSHostingView 离屏查看浅色资源分类和深色保留区冲突。受限终端直接启动时在 _RegisterApplication 退出。随后通过 Mac 桌面启动打包的应用，打开 Aurora 工程副本，使用快捷键显示检查器，实测切换资源库和 STM32 运行时、添加及移除 [0x212AC0, 0x213000) 保留区。面板正确报告末扇区擦除冲突，移除后恢复。未全面验证辅助显示设置。本轮未做 Linux、Keil、开发板烧录或实物 Flash 验证。
 

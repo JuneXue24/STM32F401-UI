@@ -57,18 +57,23 @@ struct FlashView: View {
                 overview(report)
                 Picker("明细",selection:$tab) {
                     Text("资源分类").tag(0)
+                    Text("占用排行").tag(4)
                     Text("字库").tag(1)
                     Text("重复资源").tag(2)
                     Text("地址冲突").tag(3)
                 }.pickerStyle(.segmented).labelsHidden()
-                ScrollView {
-                    switch tab {
-                    case 0: breakdown(report.groups)
-                    case 1: breakdown(report.fonts)
-                    case 2: shared(report)
-                    default: reservation(report.layout(compact:forced || compact))
-                    }
-                }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                if tab == 4 {
+                    FlashRanking(report:report,compact:forced || compact).id(scope)
+                } else {
+                    ScrollView {
+                        switch tab {
+                        case 0: breakdown(report.groups)
+                        case 1: breakdown(report.fonts)
+                        case 2: shared(report)
+                        default: reservation(report.layout(compact:forced || compact))
+                        }
+                    }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                }
             } else if !failure.isEmpty {
                 ContentUnavailableView("无法分析",systemImage:"exclamationmark.triangle",description:Text(failure))
             } else {

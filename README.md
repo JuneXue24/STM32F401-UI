@@ -1,6 +1,14 @@
-# STM32F401-UI · UI Font Studio v0.45.0 开发版
+# STM32F401-UI · UI Font Studio v0.46.0 开发版
 
 <img src="Assets/AppIcon.png" width="128" alt="蓝青色玻璃底的像素字母 A">
+
+## v0.46.0 资源占用排行
+
+在「分析 Flash 占用 → 占用排行」查看每项资源的名称、ID、尺寸、UIF2 编码、当前布局的起始地址和两种格式的实际占用。按类别筛选，或搜索名称、分类、十六进制 ID 和编码。列表可按 UIF1 占用、UIF2 占用或节省空间降序排列，数值相同按 ID 升序。切换布局时地址、合计和默认排序随之更新。
+
+明细按 4 字节对齐后统计，不含包头和索引。UIF2 共享项与源项共用同一地址，新增数据占用为 0 B，仍保留自己的索引。节省量等于两种布局的占用差，不能据此推断删除单项会释放多少空间。以 Aurora 资源库为例，搜索 boot_11 可查看它引用的源 ID。
+
+命令行 flash 和窗口「保存 JSON」均在 report.resources 中输出逐项数据，按 id 对照 report.entries。rawAddress 和 compressedAddress 是加上工程基址后的绝对地址，rawBytes 和 storedBytes 是各自计入总量的字节数。筛选和排序仅作用于界面，报告保留完整分析范围。不改变工程格式和板端 BIN。
 
 ## v0.45.0 W25Q64 存储分析
 

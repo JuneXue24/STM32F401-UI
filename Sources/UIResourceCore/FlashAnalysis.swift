@@ -46,6 +46,7 @@ public struct FlashReport: Encodable, Sendable {
     public let groups: [FlashUsage]
     public let fonts: [FlashUsage]
     public let entries: [PackEntry]
+    public let resources: [FlashResource]
 
     public func layout(compact: Bool) -> FlashLayout {
         FlashLayout(base:base,bytes:compact ? compressedBytes : originalBytes)
@@ -116,15 +117,18 @@ public extension StudioProject {
         let manifest = try Pack.compressed(items,format:mode,capacity:Int(UInt32.max),baseAddress:address).1
         var groups = [String:FlashUsage]()
         var fonts = [String:FlashUsage]()
+        let index = Pack.headerSize + Pack.entrySize * manifest.entries.count
+        var raw = index
+        var resources = [FlashResource]()
         for entry in manifest.entries {
+            var fontTitle: String?
             let name: String
             switch ResourceKind(rawValue:entry.kind) {
             case .glyph:
                 name = "字库"
                 let slot = Int((entry.id >> 21) & 511)
-                let title = entry.id >> 30 == 1 && faces.indices.contains(slot)
+                fontTitle = entry.id >> 30 == 1 && faces.indices.contains(slot)
                     ? "槽 \(slot) · \(faces[slot].name) · \(faces[slot].size) px" : "默认字库"
-                fonts[title,default:FlashUsage(id:title)].add(entry)
             case .icon: name = "图标"
             case .component: name = "组件"
             case .screen: name = "页面"
@@ -132,29 +136,29 @@ public extension StudioProject {
             case .image: name = "图片"
             case nil: throw PackError.invalid
             }
-            groups[name,default:FlashUsage(id:name)].add(entry)
+            let item = FlashResource(entry:entry,group:name,base:Int(address),rawOffset:raw)
+            resources.append(item)
+            raw += item.rawBytes
+            if let title = fontTitle { fonts[title,default:FlashUsage(id:title)].add(item) }
+            groups[name,default:FlashUsage(id:name)].add(item)
         }
-        let index = Pack.headerSize + Pack.entrySize * manifest.entries.count
-        let raw = groups.values.reduce(index) { $0 + $1.rawBytes }
         guard raw == manifest.originalBytes,
               groups.values.reduce(index,{ $0 + $1.storedBytes }) == manifest.totalBytes else { throw PackError.invalid }
         return FlashReport(scope:scope.rawValue,delta:scope == .movie ? delta : nil,base:Int(address),
                            headerAndIndex:index,originalBytes:raw,compressedBytes:manifest.totalBytes,
                            groups:groups.values.sorted { $0.id < $1.id },fonts:fonts.values.sorted { $0.id < $1.id },
-                           entries:manifest.entries)
+                           entries:manifest.entries,resources:resources)
     }
 }
 
 private extension FlashUsage {
-    mutating func add(_ entry: PackEntry) {
+    mutating func add(_ item: FlashResource) {
         count += 1
-        rawBytes += (Int(entry.stride) * Int(entry.height) + 3) & ~3
-        let size = (Int(entry.length) + 3) & ~3
-        if entry.sharedWith != nil {
+        rawBytes += item.rawBytes
+        storedBytes += item.storedBytes
+        if item.entry.sharedWith != nil {
             sharedCount += 1
-            sharedBytes += size
-        } else {
-            storedBytes += size
+            sharedBytes += (Int(item.entry.length) + 3) & ~3
         }
     }
 }
