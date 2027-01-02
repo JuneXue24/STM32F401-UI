@@ -28,6 +28,7 @@ b{font-variant-numeric:tabular-nums}strong{color:var(--accent)}.warn{color:light
 #notice{margin:12px 0 0;overflow-wrap:anywhere}
 details{margin-top:12px}summary{cursor:pointer;font-weight:600}
 code{font-family:ui-monospace,monospace;font-size:13px}
+.diff{max-height:230px;overflow:auto;margin-top:8px}.diff .row{padding:5px 0;border-bottom:1px solid var(--line)}
 </style>
 <main>
 <strong>UI FONT STUDIO　/　W25Q64</strong>
@@ -41,6 +42,10 @@ code{font-family:ui-monospace,monospace;font-size:13px}
 <label>清单与可选 BIN<input type="file" id="files" accept=".json,.bin" multiple></label>
 <button id="add" class="primary">加入布局</button>
 </div>
+<details><summary>对比旧版资源包（可选）</summary>
+<label>旧版 JSON 与 BIN<input type="file" id="previous" accept=".json,.bin" multiple></label>
+<p>上方选择新版 JSON 与 BIN，此处选择同基址的旧版文件，再点「加入布局」。对比结果只作记录。旧版范围不会自动登记为保留区。</p>
+</details>
 <details><summary>添加已有数据保留区</summary>
 <div class="row bottom">
 <label>名称<input id="label" maxlength="48" placeholder="例如 外部字库"></label>
@@ -182,6 +187,40 @@ function analyze(m,bin) {
   return {version:m.version,baseAddress,totalBytes,raw,totals,shared,saved,verified:!!bin,
           count:entries.length,pages:Math.ceil(totalBytes/PAGE),sectors:Math.ceil(totalBytes/SECTOR)};
 }
+
+// Compare two verified packages at their original base, never inferred Flash contents.
+function comparePacks(previous,oldBin,current,newBin) {
+  check(oldBin && newBin,"比较版本时新旧两组都需要 BIN");
+  check(previous.verified && current.verified && previous.totalBytes===oldBin.length &&
+        current.totalBytes===newBin.length,"请先核对新旧清单和 BIN");
+  const base=current.baseAddress;
+  check(previous.baseAddress===base,"两个清单基址不同，无法按原址比较");
+  const sectors=[];
+  let modifiedBytes=0, newBytes=0, changed=0, added=0, unchanged=0, retired=0;
+  for (let begin=0;begin<Math.max(oldBin.length,newBin.length);begin+=SECTOR) {
+    const oldLength=Math.min(SECTOR,Math.max(0,oldBin.length-begin));
+    const newLength=Math.min(SECTOR,Math.max(0,newBin.length-begin));
+    const extra=Math.max(0,newLength-oldLength);
+    let differing=0;
+    for(let i=0;i<Math.min(oldLength,newLength);i++) {
+      if (oldBin[begin+i]!==newBin[begin+i]) differing++;
+    }
+    let state;
+    if (!newLength) { state="retired"; retired++; }
+    else if (!oldLength) { state="added"; added++; }
+    else if (differing || extra) { state="changed"; changed++; }
+    else { state="unchanged"; unchanged++; }
+    modifiedBytes+=differing;
+    newBytes+=extra;
+    sectors.push({start:base+begin,end:base+begin+SECTOR,state,oldLength,newLength,
+                  differing,extra,obsolete:Math.max(0,oldLength-newLength)});
+  }
+  return {base,oldBytes:oldBin.length,newBytesTotal:newBin.length,
+          oldCRC32:crc32(oldBin),newCRC32:crc32(newBin),modifiedBytes,newBytes,
+          obsoleteBytes:Math.max(0,oldBin.length-newBin.length),
+          added,changed,unchanged,retired,sectors};
+}
+
 // Browser interface
 const $=id=>document.getElementById(id);
 const parts=[];
@@ -216,6 +255,24 @@ function record() {
   return {chip:"W25Q64",capacity:CHIP,sectorBytes:SECTOR,pageBytes:PAGE,
     endAddressesExclusive:true,parts,conflicts:conflicts(parts)};
 }
+function showComparison(card,a,d) {
+  const details=node(card,"details");
+  node(details,"summary","原址对比 · 修改 "+d.changed+" · 新增 "+d.added+
+       " · 新包范围相同 "+d.unchanged+" · 仅旧包 "+d.retired+" 个扇区");
+  if (a.start!==d.base) node(details,"p","下列数据只适用于清单原址 "+hex(d.base)+"，不适用于试排地址。","warn");
+  node(details,"p","共同范围内变化 "+bytes(d.modifiedBytes)+" · 追加 "+bytes(d.newBytes)+
+       " · 旧包超出新包 "+bytes(d.obsoleteBytes));
+  node(details,"p","只比较文件覆盖的字节，未检查芯片。扇区内旧包多出的字节可能留存。");
+  const names={changed:"修改",added:"新增",unchanged:"新包范围相同",retired:"仅旧包"};
+  const table=node(details,"div","","diff");
+  for (const s of d.sectors) {
+    if(s.state==="unchanged" && !s.obsolete)continue;
+    const row=node(table,"div","","row spread");
+    node(row,"code",hex(s.start)+" – "+hex(s.end-1));
+    node(row,"b",names[s.state]);
+    node(row,"small","变化 "+s.differing+" B · 追加 "+s.extra+" B · 旧包多出 "+s.obsolete+" B");
+  }
+}
 function render() {
   const issues=conflicts(parts);
   const problem=new Set(issues.flatMap(x=>[x.i,x.j]));
@@ -249,6 +306,7 @@ function render() {
     node(card,"p",p.totals.map((n,k)=>n?kinds[k]+" "+bytes(n):"").filter(Boolean).join("　"));
     node(card,"p","原始 "+bytes(p.raw)+" · 合计节省 "+bytes(p.raw-p.totalBytes)+
       " · 其中共享 "+p.shared+" 项，节省 "+bytes(p.saved));
+    if(p.comparison) showComparison(card,a,p.comparison);
     const row=node(card,"div","","row bottom");
     const input=node(node(row,"label","试排起点"),"input");
     input.value=hex(a.start);
@@ -273,20 +331,31 @@ $("reserve").onclick=()=>run(()=>{
   addPart(area($("label").value.trim()||"保留区",address($("start").value),address($("end").value)));
   for (const id of ["label","start","end"]) $(id).value="";
 });
+async function readPair(files,requireBin) {
+  const json=files.find(f=>/\.json$/i.test(f.name)), bin=files.find(f=>/\.bin$/i.test(f.name));
+  check(json && files.length===(bin?2:1),"每组请选择一份 JSON 和至多一份 BIN");
+  check(!requireBin || bin,"比较版本时新旧两组都需要 BIN");
+  check(json.size<=32*1024*1024 && (!bin || bin.size<=CHIP),"JSON 上限为 32 MiB，BIN 上限为 8 MiB");
+  const data=bin ? new Uint8Array(await bin.arrayBuffer()) : null;
+  return {pack:analyze(JSON.parse(await json.text()),data),data,name:json.name};
+}
 $("add").onclick=()=>run(async()=>{
   const files=Array.from($("files").files);
-  const json=files.find(f=>/\.json$/i.test(f.name)), bin=files.find(f=>/\.bin$/i.test(f.name));
-  check(json && files.length===(bin?2:1),"请选择一份 JSON 和至多一份 BIN");
-  check(json.size<=32*1024*1024 && (!bin || bin.size<=CHIP),"JSON 上限为 32 MiB，BIN 上限为 8 MiB");
-  const name=$("name").value.trim()||json.name;
-  $("add").disabled=true;
+  const old=Array.from($("previous").files||[]);
+  const name=$("name").value.trim();
+  const controls=["add","files","previous","name"];
+  controls.forEach(id=>$(id).disabled=true);
   try {
-    const pack=analyze(JSON.parse(await json.text()),bin?new Uint8Array(await bin.arrayBuffer()):null);
+    const current=await readPair(files,old.length>0);
+    const pack=current.pack;
+    if (old.length) {
+      const before=await readPair(old,true);
+      pack.comparison=comparePacks(before.pack,before.data,pack,current.data);
+    }
     const start=pack.baseAddress;
-    addPart({...area(name,start,start+pack.totalBytes,true),pack});
-    $("files").value="";
-    $("name").value="";
-  } finally { $("add").disabled=false; }
+    addPart({...area(name||current.name,start,start+pack.totalBytes,true),pack});
+    for(const id of ["files","previous","name"]) $(id).value="";
+  } finally { controls.forEach(id=>$(id).disabled=false); }
 });
 $("download").onclick=()=>run(()=>{
   const file=new Blob([JSON.stringify(record(),null,2)],{type:"application/json"});
