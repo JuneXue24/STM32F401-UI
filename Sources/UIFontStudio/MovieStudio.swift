@@ -144,6 +144,7 @@ struct MovieStudio: View {
             Toggle("仅更新变化区域",isOn:$delta)
             Text("原始像素 \((count*115200).formatted()) B")
             Text("可用分区 \(project.partition.formatted()) B · 0x" + project.baseHex)
+            FlashButton(project:project,scope:.movie,delta:delta)
             HStack {
                 Button("测算容量") { compile(nil) }
                 Button("导出动画包") { save() }.studioAction(primary: true)

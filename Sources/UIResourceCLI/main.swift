@@ -11,7 +11,13 @@ func samples(after count: Int) throws -> PreviewValues {
     return values
 }
 do {
-if args.count == 5 && args[1] == "check-glyphs" && args[3] == "--labels" {
+if args.count == 4 && args[1] == "flash", let scope = FlashScope(rawValue:args[3]) {
+    let project = try StudioProject(data:Data(contentsOf:URL(fileURLWithPath:args[2])))
+    let report = try project.flashReport(scope)
+    FileHandle.standardOutput.write(try report.json())
+    FileHandle.standardOutput.write(Data([10]))
+    if report.layout(compact:true).overflowBytes > 0 { exit(3) }
+} else if args.count == 5 && args[1] == "check-glyphs" && args[3] == "--labels" {
     let project = try StudioProject(data:Data(contentsOf:URL(fileURLWithPath:args[2])))
     let coverage = try project.previewValues(samples(after:3)).glyphCoverage(assets:project.assets)
     let encoder = JSONEncoder()
@@ -48,4 +54,4 @@ if args.count == 5 && args[1] == "check-glyphs" && args[3] == "--labels" {
     print("RGB565 page: \(m.totalBytes) bytes")
 } else if args.count==3 && args[1]=="verify" {try Pack.verify(Data(contentsOf:URL(fileURLWithPath:args[2])));print("UIF valid")}
 else if args.count==3 && args[1]=="export" {let m=try Pack.export(Catalog.all(),to:URL(fileURLWithPath:args[2],isDirectory:true));print("\(m.entries.count) resources, \(m.totalBytes) bytes / \(m.capacity)")}
-else{print("Usage: uiresource check-glyphs <project> --labels file.txt | check-fields <project> [--labels file.txt] | runtime <project> <new-directory> [--labels file.txt] | movie [project] <directory> | export/compact <directory> | verify <bin> | page/pages <project> <directory>");exit(2)}}catch{print(error.localizedDescription);exit(1)}
+else{print("Usage: uiresource flash <project> library|page|pages|runtime|movie | check-glyphs <project> --labels file.txt | check-fields <project> [--labels file.txt] | runtime <project> <new-directory> [--labels file.txt] | movie [project] <directory> | export/compact <directory> | verify <bin> | page/pages <project> <directory>");exit(2)}}catch{print(error.localizedDescription);exit(1)}

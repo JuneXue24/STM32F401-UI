@@ -53,7 +53,7 @@ public extension StudioProject {
         let temp = target.deletingLastPathComponent().appendingPathComponent(".tmp-"+UUID().uuidString)
         try fm.createDirectory(at:temp,withIntermediateDirectories:true)
         defer { try? fm.removeItem(at:temp) }
-        let items = try pageAssets(compact:true) + assets.filter { $0.kind == .glyph }
+        let items = try runtimeAssets()
         let report = try Pack.export(items,to:temp,capacity:partition,baseAddress:base,compact:true)
         try display.header.write(to:temp.appendingPathComponent("ui_display.h"),atomically:true,encoding:.utf8)
         try pageCode(header:true).write(to:temp.appendingPathComponent("ui_pages.h"))

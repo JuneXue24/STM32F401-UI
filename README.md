@@ -1,6 +1,31 @@
-# STM32F401-UI · UI Font Studio v0.44.0 开发版
+# STM32F401-UI · UI Font Studio v0.45.0 开发版
 
 <img src="Assets/AppIcon.png" width="128" alt="蓝青色玻璃底的像素字母 A">
+
+## v0.45.0 W25Q64 存储分析
+
+从资源库的导出设置、页面编辑器的 STM32 工程导出区或动画编辑器打开「分析 Flash 占用」。窗口按工程基址计算 8 MiB 芯片上的数据范围、256 B 编程页数、4 KiB 擦除扇区数和末扇区余量。不读取设备，图中未登记的空间占用未知。
+
+| 范围 | 计算依据 |
+| --- | --- |
+| library | 勾选的资源及所选像素格式，未勾选时使用全部资源 |
+| page / pages | 当前页 / 全部页面的 RGB565 渲染结果 |
+| runtime | 全部页面及所有字形，和生成 STM32 工程文件使用同一资源列表 |
+| movie | 工程动画帧，命令行默认使用差分，动画窗口沿用「仅更新变化区域」 |
+
+UIF1 和 UIF2 的数字均计入包头、索引和 4 字节对齐。UIF2 共享数据只计入首项，其他引用仍各占一条索引。运行时与动画实际使用 UIF2，原始大小仅作对照。动画的原始大小按本次送入编译器的帧区域统计。
+
+在「地址冲突」输入十六进制起始地址和不含在内的结束地址，可带 0x。最多添加 64 个临时保留区。列表显示实际首末字节，区分包数据重叠、末扇区擦除冲突及保留区相交。关闭窗口会清空保留区，保存 JSON 会记录范围。分析不会阻止导出或修改固件配置。工程格式保持 v15。
+
+```sh
+swift run uiresource flash Examples/Aurora.uifstudio runtime > flash.json
+swift build -c release --product uiresource
+bash Scripts/check-flash-report.sh
+```
+
+报告包含 report、uif1、uif2 和 reservations。endExclusive 和 eraseEndExclusive 均为不含在内的结束地址。UIF2 超出芯片范围时仍输出报告并返回 3，UIF1 单独超限请查看 uif1.overflowBytes。无效工程返回 1，错误用法返回 2。
+
+如需比较多个导出包或新旧版本，使用[离线分区工具](Docs/FlashPlanner.md)。它读取导出目录中的 ui_assets.json 和可选的 ui_assets.bin，与上述分析报告用途不同。
 
 ## v0.44.0 一键补齐动态文本缺字
 

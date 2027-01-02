@@ -1,0 +1,263 @@
+#if os(macOS)
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+import UIResourceCore
+
+struct FlashButton: View {
+    let project: StudioProject
+    let scope: FlashScope
+    var compact = true
+    var delta = true
+    @State private var showing = false
+
+    var body: some View {
+        Button { showing = true } label: {
+            Label("分析 Flash 占用",systemImage:"internaldrive")
+        }.sheet(isPresented:$showing) {
+            FlashView(project:project,scope:scope,compact:compact,delta:delta)
+        }
+    }
+}
+
+struct FlashView: View {
+    let project: StudioProject
+    @State var scope: FlashScope
+    @State var compact: Bool
+    let delta: Bool
+    @State private var report: FlashReport?
+    @State private var failure = ""
+    @State private var saveError = ""
+    @State private var tab = 0
+    @State private var start = ""
+    @State private var end = ""
+    @State private var regions = [FlashReservation]()
+    @Environment(\.dismiss) private var dismiss
+
+    private var forced: Bool { scope == .runtime || scope == .movie }
+    private func hex(_ n:Int) -> String { String(format:"0x%06X",n) }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:16) {
+            HStack {
+                Label("W25Q64",systemImage:"internaldrive.fill").font(.title.bold())
+                Text("8 MiB").foregroundStyle(.secondary)
+                Spacer()
+                Picker("分析范围",selection:$scope) {
+                    ForEach(FlashScope.allCases,id:\.self) { item in
+                        Text(item.title).tag(item)
+                    }
+                }.labelsHidden().fixedSize()
+                Picker("布局",selection:forced ? .constant(true) : $compact) {
+                    Text("UIF1").tag(false)
+                    Text("UIF2").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width:135).disabled(forced)
+            }
+            if let report, report.scope == scope.rawValue {
+                overview(report)
+                Picker("明细",selection:$tab) {
+                    Text("资源分类").tag(0)
+                    Text("字库").tag(1)
+                    Text("重复资源").tag(2)
+                    Text("地址冲突").tag(3)
+                }.pickerStyle(.segmented).labelsHidden()
+                ScrollView {
+                    switch tab {
+                    case 0: breakdown(report.groups)
+                    case 1: breakdown(report.fonts)
+                    case 2: shared(report)
+                    default: reservation(report.layout(compact:forced || compact))
+                    }
+                }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+            } else if !failure.isEmpty {
+                ContentUnavailableView("无法分析",systemImage:"exclamationmark.triangle",description:Text(failure))
+            } else {
+                ProgressView("正在编译资源…").frame(maxWidth:.infinity,maxHeight:.infinity)
+            }
+            HStack {
+                Text("仅模拟导出，不读取设备。其他区域占用未知。").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("保存 JSON") { if let report { save(report) } }
+                    .disabled(report?.scope != scope.rawValue)
+                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+        }.padding(24).frame(width:740,height:580).tint(.pink)
+        .task(id:scope) {
+            let input = project, target = scope, partial = delta
+            report = nil
+            failure = ""
+            do {
+                let result = try await Task.detached(priority:.userInitiated) {
+                    try input.flashReport(target,delta:partial)
+                }.value
+                if !Task.isCancelled { report = result }
+            } catch {
+                if !Task.isCancelled { failure = error.localizedDescription }
+            }
+        }
+        .alert("未能保存报告",isPresented:Binding(get:{ !saveError.isEmpty },set:{ if !$0 { saveError = "" } })) {
+            Button("好") { saveError = "" }
+        } message: { Text(saveError) }
+    }
+
+    private func save(_ report:FlashReport) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "Flash-" + report.scope + ".json"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try report.json(reservations:regions).write(to:url,options:.atomic) }
+        catch { saveError = error.localizedDescription }
+    }
+
+    private func metric(_ title:String,_ value:String) -> some View {
+        VStack(alignment:.leading,spacing:4) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.title3.weight(.semibold).monospacedDigit())
+        }.frame(maxWidth:.infinity,alignment:.leading)
+    }
+
+    private func overview(_ r:FlashReport) -> some View {
+        let layout = r.layout(compact:forced || compact)
+        let overflow = layout.overflowBytes
+        let ratio = 100.0 * Double(r.originalBytes-r.compressedBytes) / Double(r.originalBytes)
+        return VStack(alignment:.leading,spacing:10) {
+            HStack {
+                metric("UIF1 原始包",r.originalBytes.formatted()+" B")
+                metric("UIF2 压缩包",r.compressedBytes.formatted()+" B")
+                metric("压缩节省",String(format:"%.1f%%",ratio))
+                metric(overflow > 0 ? "超出芯片" : "擦除区后空间",(overflow > 0 ? overflow : layout.remainingBytes).formatted()+" B")
+                    .foregroundStyle(overflow > 0 ? Color.red : Color.primary)
+            }
+            GeometryReader { proxy in
+                let scale = proxy.size.width / CGFloat(FlashReport.capacity)
+                let x = CGFloat(layout.base)*scale
+                ZStack(alignment:.leading) {
+                    Rectangle().fill(.quaternary)
+                    ForEach(1..<8,id:\.self) { i in
+                        Rectangle().fill(.background).frame(width:1).offset(x:proxy.size.width*CGFloat(i)/8)
+                    }
+                    ForEach(regions,id:\.self) { item in
+                        Rectangle().fill(.orange.opacity(0.8))
+                            .frame(width:max(1,CGFloat(item.endExclusive-item.start)*scale),height:6)
+                            .offset(x:min(CGFloat(item.start)*scale,proxy.size.width-1),y:7)
+                    }
+                    Rectangle().fill(overflow > 0 ? Color.red : Color.pink)
+                        .frame(width:max(2,CGFloat(min(layout.eraseEndExclusive,FlashReport.capacity)-layout.base)*scale),
+                               height:regions.isEmpty ? 22 : 14)
+                        .offset(x:min(x,proxy.size.width-2),y:regions.isEmpty ? 0 : -4)
+                }.frame(width:proxy.size.width,alignment:.leading).clipped()
+            }.frame(height:22)
+            HStack {
+                if regions.isEmpty { Text("0") }
+                else {
+                    let conflicts = regions.filter { $0.start < layout.eraseEndExclusive && layout.base < $0.endExclusive }.count
+                    Label("保留区 \(regions.count) · 冲突 \(conflicts)",systemImage:"square.fill")
+                        .foregroundStyle(conflicts > 0 ? Color.red : Color.orange)
+                }
+                Spacer()
+                Label("擦除区 " + hex(layout.base) + " – " + hex(layout.eraseEndExclusive-1),systemImage:"square.fill")
+                    .foregroundStyle(overflow > 0 ? Color.red : Color.pink)
+                Spacer()
+                Text("8 MiB")
+            }.font(.caption.monospacedDigit())
+            Text("包尾 \(hex(layout.endExclusive-1))  ·  \(layout.pages) 页 × 256 B  ·  \(layout.sectors) 扇区 × 4 KiB  ·  末扇区余 \(layout.eraseEndExclusive-layout.endExclusive) B")
+            Text("共 \(r.entries.count) 项，包头和索引 \(r.headerAndIndex) B。明细含对齐填充，共享数据只计入首项。")
+                .foregroundStyle(.secondary)
+        }.font(.callout).padding(14).background(.quaternary.opacity(0.4),in:RoundedRectangle(cornerRadius:14))
+    }
+
+    private func breakdown(_ groups:[FlashUsage]) -> some View {
+        VStack(alignment:.leading,spacing:7) {
+            row("类别","数量","UIF1","UIF2","共享项").foregroundStyle(.secondary)
+            if groups.isEmpty { Text("此包没有字形资源。") }
+            ForEach(groups) { item in
+                Divider()
+                row(item.id,item.count.formatted(),item.rawBytes.formatted()+" B",
+                    item.storedBytes.formatted()+" B",item.sharedCount.formatted())
+            }
+        }
+    }
+
+    private func row(_ name:String,_ count:String,_ raw:String,_ stored:String,_ shared:String) -> some View {
+        HStack {
+            Text(name).lineLimit(1).help(name)
+            Spacer()
+            Text(count).frame(width:64,alignment:.trailing)
+            Text(raw).frame(width:115,alignment:.trailing)
+            Text(stored).frame(width:115,alignment:.trailing)
+            Text(shared).frame(width:66,alignment:.trailing)
+        }.font(.body.monospacedDigit())
+    }
+
+    private func shared(_ r:FlashReport) -> some View {
+        let aliases = r.entries.filter { $0.sharedWith != nil }
+        let saved = r.groups.reduce(0) { $0 + $1.sharedBytes }
+        return LazyVStack(alignment:.leading,spacing:8) {
+            Text("UIF2 复用 \(aliases.count) 项数据，节省 \(saved.formatted()) B。各项 ID 和索引均保留。")
+            ForEach(aliases,id:\.id) { item in
+                if let owner = item.sharedWith {
+                    Divider()
+                    HStack {
+                        Text(item.name).lineLimit(1)
+                        Spacer()
+                        Text(hex(Int(item.id))+" → "+hex(Int(owner))).font(.callout.monospaced())
+                    }
+                }
+            }
+        }
+    }
+
+    private func reservation(_ layout:FlashLayout) -> some View {
+        let draft = try? FlashReservation(start:start,end:end)
+        let duplicate = draft.map { regions.contains($0) } ?? false
+        return VStack(alignment:.leading,spacing:9) {
+            Text("输入十六进制地址，结束地址不含在内。仅本窗口有效，已添加的范围会写入 JSON。")
+            HStack {
+                TextField("起始地址，例如 0x020000",text:$start)
+                TextField("结束地址，例如 0x200000",text:$end)
+                Button("添加保留区") {
+                    if let draft {
+                        regions.append(draft)
+                        regions.sort { $0.start < $1.start }
+                        start = ""
+                        end = ""
+                    }
+                }.disabled(draft == nil || duplicate || regions.count >= 64)
+            }
+            if regions.count >= 64 {
+                Text("最多添加 64 个保留区。")
+            } else if duplicate {
+                Text("该范围已添加。")
+            } else if let draft {
+                conflictLabel(draft,layout)
+            } else if !start.isEmpty || !end.isEmpty {
+                Text("请填写有效地址，结束地址最大为 800000。").foregroundStyle(.orange)
+            }
+            ForEach(regions,id:\.self) { item in
+                Divider()
+                HStack {
+                    Text(hex(item.start)+" – "+hex(item.endExclusive-1)).font(.callout.monospaced())
+                    Spacer()
+                    conflictLabel(item,layout)
+                    Button("移除") { regions.removeAll { $0 == item } }
+                }
+            }
+            Text("列表显示实际首末字节。仅作试排，不修改工程或阻止导出。")
+                .font(.caption).foregroundStyle(.secondary)
+        }.frame(maxWidth:.infinity,alignment:.leading)
+    }
+
+    private func conflictLabel(_ item:FlashReservation,_ layout:FlashLayout) -> some View {
+        HStack {
+            if regions.contains(where:{ $0 != item && item.overlaps($0) }) {
+                Text("保留区相交").foregroundStyle(.orange)
+            }
+            if let problem = try? layout.conflict(start:item.start,end:item.endExclusive) {
+                Label(problem,systemImage:"exclamationmark.triangle.fill").foregroundStyle(.red)
+            } else {
+                Label("与包无重叠",systemImage:"checkmark.circle").foregroundStyle(.green)
+            }
+        }.font(.callout)
+    }
+}
+#endif

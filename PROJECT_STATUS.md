@@ -1,6 +1,6 @@
 # UI Font Studio 开发进度
 
-2027-01-01 · v0.44.0 · Build 44 · Apple Silicon · macOS 27.0 起
+2027-01-02 · v0.45.0 · Build 45 · Apple Silicon · macOS 27.0 起
 
 ## 本次同步
 
@@ -27,10 +27,13 @@
 | v0.42 | 缺字去重、样例序号、复制用字、完整字体槽识别和 check-glyphs 命令 |
 | v0.43 | 工程级动态文本字体、v15 存档、按槽检查缺字与尺寸、EVT_TEXT 字体选择 |
 | v0.44 | 当前自定义槽批量补字、提交前尺寸预览、生成失败整批回滚 |
+| v0.45 | 原生 W25Q64 容量图、保留区冲突、资源及字体统计、重复数据明细、flash 命令行报告 |
 
 ## 验证范围
 
 Mac 端使用 Xcode 27.3。Swift 测试涵盖工程格式、图形外观、按键与事件绑定、超时配置和资源一致性。Run.command 对照基准资源并执行 C99 模拟检查。SmartHome 的适配层使用 STM32F401 SPL 头文件进行 Arm GCC 编译和可重定位链接。FreeRTOS 任务以主机模拟接口验证。应用使用本地临时签名，未公证。
+
+v0.45 在 Apple Silicon Mac（macOS 27.3、Xcode 27.3、Swift 6.4.4）运行 Debug 和 Release 各 165 项测试。7 组主机检查含 Node.js 分区工具回归，另用 check-flash-report.sh 对照原始页包、压缩运行时及动画包。14 个示例保存重开、像素比对与资源分析通过。Aurora 运行时实测 76,480 B，共 19 个扇区。将工程副本基址设为 7FF000，命令行报告 UIF2 超出 72,384 B，退出码 3。SmartHome 主机模拟及 Arm GCC 适配层编译通过。使用 NSHostingView 离屏查看浅色资源分类和深色保留区冲突。受限终端直接启动时在 _RegisterApplication 退出。随后通过 Mac 桌面启动打包的应用，打开 Aurora 工程副本，使用快捷键显示检查器，实测切换资源库和 STM32 运行时、添加及移除 [0x212AC0, 0x213000) 保留区。面板正确报告末扇区擦除冲突，移除后恢复。未全面验证辅助显示设置。本轮未做 Linux、Keil、开发板烧录或实物 Flash 验证。
 
 v0.44 在 Apple Silicon Mac 上运行 swift test 和 Release 回归，各 158 项通过。Scripts 下 6 组主机检查、14 个示例的重开与像素对比通过。使用 PingFangSC-Regular 12 px 和 12 条门锁样例，槽 1 保留原有字形，补齐其余 40 个。保存重开后重复生成新增 0 个。不支持的 U+10FFFF 触发整批回滚。check-glyphs 报告 41 个码点无缺字，check-fields 与运行时导出的 JSON 内容相同。模拟队列接收「已锁定」后首字形为 0x40205DF2。SmartHome 主机模拟、Arm GCC 适配层编译通过。浅色和深色样例窗口已离屏查看，未实测完整键鼠交互、辅助显示设置、Linux、Keil 或实体开发板。
 

@@ -373,6 +373,7 @@ struct Studio: View {
                 ForEach(PixelFormat.allCases,id:\.self) { Text($0.label).tag($0.label) }
             }
             TextField("Flash 起始地址 (HEX)",text:$project.baseHex)
+            FlashButton(project:project,scope:.library,compact:compact)
             Text("默认 0x200000。请确认和已有数据不重叠。").font(.caption)
             Text("分区容量 \(partition.formatted()) B · 导出 \(chosen.count) 项").font(.caption)
             ProgressView(value:Double(min(estimate,max(1,partition))),total:Double(max(1,partition)))
