@@ -5,8 +5,8 @@ import { strict as assert } from "node:assert";
 const read = path => readFileSync(new URL("../"+path,import.meta.url));
 const html = read("Docs/FlashPlanner.html").toString("utf8");
 const source = html.split("<script>")[1].split("// Browser interface")[0];
-const {analyze,area,conflicts,firstFit,address,comparePacks} = new Function(
-  source+"\nreturn {analyze,area,conflicts,firstFit,address,comparePacks}"
+const {analyze,area,conflicts,firstFit,address,comparePacks,crc32} = new Function(
+  source+"\nreturn {analyze,area,conflicts,firstFit,address,comparePacks,crc32}"
 )();
 
 const planned=[];
@@ -82,4 +82,29 @@ const one=comparePacks(...sample(4097),...altered);
 assert.equal(one.changed,1);
 assert.equal(one.unchanged,1);
 assert.equal(one.modifiedBytes,1);
-console.log("Flash planner: sector diff, 3 fixture pairs, CRC, layout, shared data and sector boundaries passed");
+// Five codecs, including odd-width rows. Use a 65 × 10 raster.
+for (const [codec,length] of [[1,74],[2,362],[3,1162],[4,170],[5,330]]) {
+  const format=codec<=3?3:2;
+  const item={...entry,offset:64,codec,width:65,height:10,format,stride:format===3?130:65,length};
+  const data={...manifest,entries:[item],totalBytes:64+Math.ceil(length/4)*4};
+  assert.equal(analyze(data).count,1);
+  item.length=codec===1 ? 73 : length-1;
+  data.totalBytes=64+Math.ceil(item.length/4)*4;
+  assert.throws(()=>analyze(data));
+}
+const oversized={...entry,offset:64,format:2,width:1025,stride:1025,length:1025};
+assert.throws(()=>analyze({...manifest,entries:[oversized],totalBytes:1092}));
+
+// A zero-length RLE run must still fail even when both CRCs are correct.
+const [,original]=verified[2];
+const copy=Uint8Array.from(original);
+const view=new DataView(copy.buffer);
+const alteredManifest=JSON.parse(read("Examples/XYD/ui_assets.json").toString("utf8"));
+const index=alteredManifest.entries.findIndex(e=>e.codec===1 && e.sharedWith==null);
+const frame=alteredManifest.entries[index];
+copy[frame.offset+view.getUint32(frame.offset,true)]=0;
+frame.crc32=crc32(copy.subarray(frame.offset,frame.offset+frame.length));
+view.setUint32(32+index*32+24,frame.crc32,true);
+view.setUint32(24,crc32(copy.subarray(32)),true);
+assert.throws(()=>analyze(alteredManifest,copy),/RLE/);
+console.log("Flash planner: codecs, sector diff, 3 fixture pairs, CRC, layout, shared data and sector boundaries passed");
