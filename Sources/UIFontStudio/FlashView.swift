@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 import UIResourceCore
 
 struct FlashButton: View {
-    let project: StudioProject
+    @Binding var project: StudioProject
     let scope: FlashScope
     var compact = true
     var delta = true
@@ -15,13 +15,13 @@ struct FlashButton: View {
         Button { showing = true } label: {
             Label("分析 Flash 占用",systemImage:"internaldrive")
         }.sheet(isPresented:$showing) {
-            FlashView(project:project,scope:scope,compact:compact,delta:delta)
+            FlashView(project:$project,scope:scope,compact:compact,delta:delta)
         }
     }
 }
 
 struct FlashView: View {
-    let project: StudioProject
+    @Binding var project: StudioProject
     @State var scope: FlashScope
     @State var compact: Bool
     let delta: Bool
@@ -33,6 +33,26 @@ struct FlashView: View {
     @State private var end = ""
     @State private var regions = [FlashReservation]()
     @Environment(\.dismiss) private var dismiss
+
+    init(project:Binding<StudioProject>,scope:FlashScope,compact:Bool,delta:Bool) {
+        _project = project
+        _scope = State(initialValue:scope)
+        _compact = State(initialValue:compact)
+        self.delta = delta
+        _regions = State(initialValue:project.wrappedValue.flashReservations)
+    }
+
+    private var changed: Bool { Set(regions) != Set(project.flashReservations) }
+
+    private func apply(base:Int? = nil) {
+        do {
+            var copy = project
+            try copy.setFlashReservations(regions)
+            if let base { copy.baseHex = String(format:"%06X",base) }
+            project = copy
+            dismiss()
+        } catch { saveError = error.localizedDescription }
+    }
 
     private var forced: Bool { scope == .runtime || scope == .movie }
     private func hex(_ n:Int) -> String { String(format:"0x%06X",n) }
@@ -80,11 +100,12 @@ struct FlashView: View {
                 ProgressView("正在编译资源…").frame(maxWidth:.infinity,maxHeight:.infinity)
             }
             HStack {
-                Text("仅模拟导出，不读取设备。其他区域占用未知。").font(.caption).foregroundStyle(.secondary)
+                Text(changed ? "更改待应用。含保留区时保存为 v16。" : "仅分析工程，不读取设备。其他区域占用未知。").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("保存 JSON") { if let report { save(report) } }
                     .disabled(report?.scope != scope.rawValue)
-                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+                if changed { Button("应用保留区") { apply() } }
+                Button(changed ? "取消" : "完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }.padding(24).frame(width:740,height:580).tint(.pink)
         .task(id:scope) {
@@ -100,7 +121,7 @@ struct FlashView: View {
                 if !Task.isCancelled { failure = error.localizedDescription }
             }
         }
-        .alert("未能保存报告",isPresented:Binding(get:{ !saveError.isEmpty },set:{ if !$0 { saveError = "" } })) {
+        .alert("无法保存更改",isPresented:Binding(get:{ !saveError.isEmpty },set:{ if !$0 { saveError = "" } })) {
             Button("好") { saveError = "" }
         } message: { Text(saveError) }
     }
@@ -215,8 +236,24 @@ struct FlashView: View {
     private func reservation(_ layout:FlashLayout) -> some View {
         let draft = try? FlashReservation(start:start,end:end)
         let duplicate = draft.map { regions.contains($0) } ?? false
+        let suggested = FlashPlan.firstFit(from:layout.base,bytes:layout.bytes,avoiding:regions)
         return VStack(alignment:.leading,spacing:9) {
-            Text("输入十六进制地址，结束地址不含在内。仅本窗口有效，已添加的范围会写入 JSON。")
+            HStack {
+                if let suggested {
+                    if suggested == layout.base {
+                        Label("当前布局未与保留区重叠",systemImage:"checkmark.circle")
+                    } else {
+                        Text("建议基址 " + hex(suggested)).monospacedDigit()
+                        Spacer()
+                        Button("应用新基址和保留区") { apply(base:suggested) }
+                            .buttonStyle(.borderedProminent)
+                    }
+                } else {
+                    Text("从当前基址向后没有足够的连续扇区。").foregroundStyle(.red)
+                }
+            }
+            Text("仅按当前包向后试排。基址全工程共用，变更后请同步固件。输入十六进制，结束地址不含在内。")
+                .font(.caption).foregroundStyle(.secondary)
             HStack {
                 TextField("起始地址，例如 0x020000",text:$start)
                 TextField("结束地址，例如 0x200000",text:$end)
@@ -247,7 +284,7 @@ struct FlashView: View {
                     Button("移除") { regions.removeAll { $0 == item } }
                 }
             }
-            Text("列表显示实际首末字节。仅作试排，不修改工程或阻止导出。")
+            Text("列表显示实际首末字节。应用后，若擦除区冲突将禁止导出和上传。")
                 .font(.caption).foregroundStyle(.secondary)
         }.frame(maxWidth:.infinity,alignment:.leading)
     }

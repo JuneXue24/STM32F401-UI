@@ -7,6 +7,10 @@ import UIResourceCore
 struct LinkView:View {
     @Binding var open:Bool
     let projectBase:String
+    let reservations:[FlashReservation]
+    private var blocked:Bool {
+        !file.isEmpty && rounded > FlashPlan.capacity(at:Int(partition.base),avoiding:reservations)
+    }
     @State private var paths:[String]=[]
     @State private var path=""
     @State private var baud=115200
@@ -62,13 +66,14 @@ struct LinkView:View {
                     Text("目标基址 " + (expected.map(hex) ?? "无效") + (declared == nil ? "（当前工程）" : "（同目录清单）"))
                     if partition.span>0 {
                         Text("设备允许区间  [\(hex(partition.base)), \(hex(partition.base+partition.span)))  ·  \(partition.span.formatted()) B")
+                        if ready && blocked { Text("擦除范围与工程保留区重叠，仅允许只读比对。").foregroundStyle(.red) }
                         if !file.isEmpty && !ready { Text("基址不一致或容量不足，已禁止传输").foregroundStyle(.red) }
                     }
                 }.padding(10)
             }
             HStack {
                 Button("只读比对") { start(1) }.studioAction().disabled(!ready || busy)
-                Button("上传 / 续传") { confirm=true }.studioAction(primary: true).disabled(!ready || busy)
+                Button("上传 / 续传") { confirm=true }.studioAction(primary: true).disabled(!ready || busy || blocked)
                 if busy { Button("停止") { session?.cancel(); status="正在等待安全停止…" } }
                 Spacer()
                 Text(detail).font(.caption.monospacedDigit())
@@ -87,7 +92,7 @@ struct LinkView:View {
             if !busy && !confirm { scan() }
         }
         .confirmationDialog("确认更新专用 Flash 分区？",isPresented:$confirm) {
-            Button("确认擦写变化扇区",role:.destructive) { if ready { start(2) } }
+            Button("确认擦写变化扇区",role:.destructive) { if ready && !blocked { start(2) } }
         } message: {
             Text("\(path) · \(filename)\n[\(hex(partition.base)), \(hex(partition.base+UInt32(rounded))))\n变化扇区将整块擦除，包括末扇区内超出文件的字节。")
         }
@@ -151,7 +156,7 @@ struct LinkView:View {
         } catch {status=error.localizedDescription}
     }
     private func start(_ mode:Int32) {
-        guard !busy,!path.isEmpty,mode==0 || ready else{return}
+        guard !busy,!path.isEmpty,mode==0 || ready,mode != 2 || !blocked else{return}
         let id=UUID(), begin=Date()
         operation=id
         let job=LinkSession { done,total,skipped,retries in

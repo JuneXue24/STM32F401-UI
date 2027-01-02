@@ -159,9 +159,18 @@ public struct StudioProject: Sendable {
         selected.isEmpty ? assets : assets.filter { selected.contains($0.id) }
     }
 
+    public private(set) var flashReservations: [FlashReservation] = []
+
+    public mutating func setFlashReservations(_ regions:[FlashReservation]) throws {
+        guard regions.count <= 64, Set(regions).count == regions.count else { throw FlashError.region }
+        flashReservations = regions.sorted {
+            ($0.start,$0.endExclusive) < ($1.start,$1.endExclusive)
+        }
+    }
+
     public var partition: Int {
         guard let base = UInt32(baseHex, radix: 16), base < 0x800000, base % 4096 == 0 else { return 0 }
-        return 0x800000 - Int(base)
+        return FlashPlan.capacity(at:Int(base),avoiding:flashReservations)
     }
 
     @discardableResult
@@ -215,6 +224,7 @@ public struct StudioProject: Sendable {
         var active, nextPage: UInt32?
         var faces: [Face]?
         var labelFontSlot: Int?
+        var flashReservations: [FlashReservation]?
         var homeDelay: Int?
         var eventTargets: [String:UInt32]?
         var movie: [MovieFrame]?
@@ -237,11 +247,11 @@ public struct StudioProject: Sendable {
         let customKeys = sheets.contains { $0.content.layers.contains { $0.control?.boardKey != nil } }
         let styled = sheets.contains { $0.content.layers.contains { $0.control?.profile != nil } }
         let customPalette = sheets.contains { $0.content.usesCustomTheme }
-        let archive = Archive(version:labelFontSlot != nil ? 15 : customPalette ? 14 : styled ? 13 : homeDelay > 0 ? 12 : !eventTargets.isEmpty ? 11 : customKeys ? 10 : controls ? 9 : hasText ? 8 : hasShapes ? 7 : display != .smartLock ? 6 : (live ? 5 : (movie.isEmpty ? 3 : 4)), selected:selected.sorted(), format:format, baseHex:baseHex,
+        let archive = Archive(version:!flashReservations.isEmpty ? 16 : labelFontSlot != nil ? 15 : customPalette ? 14 : styled ? 13 : homeDelay > 0 ? 12 : !eventTargets.isEmpty ? 11 : customKeys ? 10 : controls ? 9 : hasText ? 8 : hasShapes ? 7 : display != .smartLock ? 6 : (live ? 5 : (movie.isEmpty ? 3 : 4)), selected:selected.sorted(), format:format, baseHex:baseHex,
                               fontName:fontName, chars:chars, glyphSize:glyphSize,
                               imageSize:imageSize, records:records, page:nil, inkCRC:nil, sheets:sheets,
                               inkChecks:sheets.map { Pack.crc32($0.content.ink) },
-                              active:active, nextPage:nextPage, faces:faces, labelFontSlot:labelFontSlot, homeDelay:homeDelay == 0 ? nil : homeDelay, eventTargets:eventTargets.isEmpty ? nil : eventTargets, movie:movie.isEmpty ? nil : movie)
+                              active:active, nextPage:nextPage, faces:faces, labelFontSlot:labelFontSlot, flashReservations:flashReservations.isEmpty ? nil : flashReservations, homeDelay:homeDelay == 0 ? nil : homeDelay, eventTargets:eventTargets.isEmpty ? nil : eventTargets, movie:movie.isEmpty ? nil : movie)
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         return try encoder.encode(archive)
@@ -250,7 +260,7 @@ public struct StudioProject: Sendable {
     public init(data: Data) throws {
         self.init()
         let archive = try PropertyListDecoder().decode(Archive.self, from:data)
-        guard (1...15).contains(archive.version) else { throw ProjectError.version }
+        guard (1...16).contains(archive.version) else { throw ProjectError.version }
         guard (8...64).contains(archive.glyphSize), (16...480).contains(archive.imageSize),
               archive.format == "自动" || PixelFormat.allCases.contains(where: { $0.label == archive.format })
         else { throw ProjectError.invalid }
@@ -296,6 +306,12 @@ public struct StudioProject: Sendable {
             sheets = list
             active = cursor
             nextPage = next
+        }
+        if archive.version == 16 {
+            guard let saved = archive.flashReservations, !saved.isEmpty else { throw ProjectError.invalid }
+            try setFlashReservations(saved)
+        } else if archive.flashReservations != nil {
+            throw ProjectError.invalid
         }
         if let slot = archive.labelFontSlot {
             guard archive.version >= 15, selectLabelFont(slot) else { throw ProjectError.invalid }

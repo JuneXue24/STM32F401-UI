@@ -778,7 +778,7 @@ struct PageEditor: View {
             if actions.contains(where:{ $0.kind == "keypad" }) {
                 Text("键盘确认需接入业务验证回调。未接入时不会跳转。").font(.caption).foregroundStyle(.orange)
             }
-            FlashButton(project:project,scope:.runtime)
+            FlashButton(project:$project,scope:.runtime)
             Button("生成 STM32 工程文件") {
                 if project.auditFields(values:samples).issueCount > 0 {
                     reviewingFields = .export

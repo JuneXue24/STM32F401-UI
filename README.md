@@ -1,6 +1,14 @@
-# STM32F401-UI · UI Font Studio v0.46.0 开发版
+# STM32F401-UI · UI Font Studio v0.47.0 开发版
 
 <img src="Assets/AppIcon.png" width="128" alt="蓝青色玻璃底的像素字母 A">
+
+## v0.47.0 保存 Flash 保留区与自动选址
+
+在检查器的「导出」中打开「分析 Flash 占用」→「地址冲突」。输入十六进制起始地址和结束地址（可带 0x，不包含结束地址）。可登记最多 64 个不同的范围，允许相交。选择「应用保留区」后按 ⌘S 保存工程。取消会放弃本次窗口内的变更。
+
+即使冲突也能保存工程。资源包导出和设备写入会检查完整的 4 KiB 擦除扇区，包括包尾空白。发生冲突时，按当前分析范围和包格式，从当前基址向高地址寻找第一个可容纳整包的扇区，不回绕。选择「应用新基址和保留区」会更改整个工程共用的基址。请重新核对其他包的大小，并同步固件读取地址。工具只依据登记范围计算，不探测或搬移芯片上的数据。
+
+带保留区的工程使用 v16，旧版应用无法打开，建议先保留副本。清空保留区后再保存，会根据其他功能自动选用所需的最低格式。
 
 ## v0.46.0 资源占用排行
 
@@ -23,7 +31,7 @@
 
 UIF1 和 UIF2 的数字均计入包头、索引和 4 字节对齐。UIF2 共享数据只计入首项，其他引用仍各占一条索引。运行时与动画实际使用 UIF2，原始大小仅作对照。动画的原始大小按本次送入编译器的帧区域统计。
 
-在「地址冲突」输入十六进制起始地址和不含在内的结束地址，可带 0x。最多添加 64 个临时保留区。列表显示实际首末字节，区分包数据重叠、末扇区擦除冲突及保留区相交。关闭窗口会清空保留区，保存 JSON 会记录范围。分析不会阻止导出或修改固件配置。工程格式保持 v15。
+列表区分包数据重叠、末扇区擦除冲突及保留区相交。保留区保存方法见 v0.47.0。
 
 ```sh
 swift run uiresource flash Examples/Aurora.uifstudio runtime > flash.json
@@ -31,7 +39,7 @@ swift build -c release --product uiresource
 bash Scripts/check-flash-report.sh
 ```
 
-报告包含 report、uif1、uif2 和 reservations。endExclusive 和 eraseEndExclusive 均为不含在内的结束地址。UIF2 超出芯片范围时仍输出报告并返回 3，UIF1 单独超限请查看 uif1.overflowBytes。无效工程返回 1，错误用法返回 2。
+报告包含 report、uif1、uif2、reservations 和当前基址可连续擦除的 availableBytes。存在可用位置时提供 suggestedUIF1Base 或 suggestedUIF2Base。endExclusive 和 eraseEndExclusive 均不含结束地址。UIF2 超出分区（含保留区冲突）时仍输出报告并返回 3。overflowBytes 仅表示超出芯片的字节数。无效工程返回 1，错误用法返回 2。
 
 如需比较多个导出包或新旧版本，使用[离线分区工具](Docs/FlashPlanner.md)。它读取导出目录中的 ui_assets.json 和可选的 ui_assets.bin，与上述分析报告用途不同。
 

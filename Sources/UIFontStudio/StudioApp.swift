@@ -56,7 +56,7 @@ struct Studio: View {
     private var estimate:Int{32+chosen.count*32+chosen.reduce(0){sum,a in let f=chosenFormat ?? .automatic(a);let stride=f == .mono1 ? (a.raster.width+7)/8:a.raster.width*(f == .rgb565 ? 2:1);let n=stride*a.raster.height;return sum+n+(4-n%4)%4}}
     var body:some View {
         if linking {
-            LinkView(open:$linking,projectBase:project.baseHex)
+            LinkView(open:$linking,projectBase:project.baseHex,reservations:project.flashReservations)
         } else if animating {
             MovieStudio(project:$project,open:$animating)
         } else if editing {
@@ -373,13 +373,13 @@ struct Studio: View {
                 ForEach(PixelFormat.allCases,id:\.self) { Text($0.label).tag($0.label) }
             }
             TextField("Flash 起始地址 (HEX)",text:$project.baseHex)
-            FlashButton(project:project,scope:.library,compact:compact)
+            FlashButton(project:$project,scope:.library,compact:compact)
             Text("默认 0x200000。请确认和已有数据不重叠。").font(.caption)
             Text("分区容量 \(partition.formatted()) B · 导出 \(chosen.count) 项").font(.caption)
             ProgressView(value:Double(min(estimate,max(1,partition))),total:Double(max(1,partition)))
             Text("原始 \(estimate.formatted()) B").font(.caption)
             if partition == 0 {
-                Text("地址无效，请填写 4 KiB 对齐的十六进制地址").foregroundStyle(.red)
+                Text("基址无效或被保留区占用，请检查 4 KiB 对齐与地址冲突。").foregroundStyle(.red)
             } else if compact {
                 Text("按压缩后大小检查容量。设备需升级 UIF2 读取库。").font(.caption)
             } else if estimate > partition {

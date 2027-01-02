@@ -10,7 +10,7 @@ struct DisplaySettings: View {
     private var size: Int { 32 + (32+choice.frameBytes)*project.sheets.count }
     private var capacity: Int {
         guard let n=UInt32(address,radix:16),n<0x800000,n%4096==0 else { return 0 }
-        return 0x800000-Int(n)
+        return FlashPlan.capacity(at:Int(n),avoiding:project.flashReservations)
     }
 
     var body: some View {
@@ -38,10 +38,10 @@ struct DisplaySettings: View {
                 GridRow { Text("静态页面"); Text("\(project.sheets.count) 页 · 未压缩 \(size.formatted()) B") }
             }
             if capacity == 0 {
-                Text("请填写 4 KiB 对齐且小于 800000 的十六进制地址。").foregroundStyle(.red)
+                Text("基址须按 4 KiB 对齐、小于 800000，且首扇区未被保留。").foregroundStyle(.red)
             } else {
                 ProgressView(value:Double(min(size,capacity)),total:Double(capacity))
-                Text("至芯片末端 \(capacity.formatted()) B，不代表可用分区。设备连接仍要求基址 ≥ 200000。").font(.caption)
+                Text("当前连续空间 \(capacity.formatted()) B，不代表可用分区。设备连接仍要求基址 ≥ 200000。").font(.caption)
             }
             if choice != project.display {
                 Text("将等比缩放并居中当前工程的所有页面。手绘像素会重采样，缩小可能丢失细节。文字框保持原像素尺寸并限制在屏内，请复查重叠和文字宽度。").foregroundStyle(.orange)

@@ -55,13 +55,19 @@ public struct FlashReport: Encodable, Sendable {
     public func json(reservations:[FlashReservation] = []) throws -> Data {
         struct Output: Encodable {
             let reservations: [FlashReservation]
+            let availableBytes: Int
+            let suggestedUIF1Base, suggestedUIF2Base: Int?
             let report: FlashReport
             let uif1: FlashLayout
             let uif2: FlashLayout
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
-        return try encoder.encode(Output(reservations:reservations,report:self,uif1:layout(compact:false),uif2:layout(compact:true)))
+        return try encoder.encode(Output(reservations:reservations,
+            availableBytes:FlashPlan.capacity(at:base,avoiding:reservations),
+            suggestedUIF1Base:FlashPlan.firstFit(from:base,bytes:originalBytes,avoiding:reservations),
+            suggestedUIF2Base:FlashPlan.firstFit(from:base,bytes:compressedBytes,avoiding:reservations),
+            report:self,uif1:layout(compact:false),uif2:layout(compact:true)))
     }
 }
 
@@ -92,7 +98,10 @@ public extension StudioProject {
     }
 
     func flashReport(_ scope: FlashScope, delta: Bool = true) throws -> FlashReport {
-        guard partition > 0, let address = UInt32(baseHex,radix:16) else { throw FlashError.address }
+        // A blocked base must still allow inspection and selection of a new location.
+        var preview = self
+        try preview.setFlashReservations([])
+        guard preview.partition > 0, let address = UInt32(baseHex,radix:16) else { throw FlashError.address }
         let items: [Asset]
         let mode: PixelFormat?
         switch scope {
@@ -103,10 +112,10 @@ public extension StudioProject {
             items = [try pageAsset()]
             mode = .rgb565
         case .pages:
-            items = try pageAssets(compact:true)
+            items = try preview.pageAssets(compact:true)
             mode = .rgb565
         case .runtime:
-            items = try runtimeAssets()
+            items = try preview.runtimeAssets()
             mode = nil
         case .movie:
             guard !movie.isEmpty else { throw FlashError.movie }
@@ -164,6 +173,7 @@ private extension FlashUsage {
 }
 
 public struct FlashReservation: Hashable, Sendable, Encodable {
+    enum CodingKeys: String, CodingKey { case start, endExclusive }
     public let start: Int
     public let endExclusive: Int
 
